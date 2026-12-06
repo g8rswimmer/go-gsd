@@ -1,0 +1,35 @@
+# 04 - Decisions and Open Questions
+
+## Decided
+
+| # | Decision | Choice |
+|---|----------|--------|
+| D1 | Interface | Web UI + REST API |
+| D2 | Deployment | Self-hosted, single tenant |
+| D3 | Database | PostgreSQL |
+| D4 | MVP scope | Auth/teams, Scrum, Kanban, GitHub integration (Slack moved out) |
+| D5 | Architecture | Modular monolith in Go |
+| D6 | Frontend | React + TypeScript |
+| D7 | `org_id` | Included on all top-level tables from day one |
+| D8 | Git provider | GitHub only for MVP |
+| D9 | Slack | Out of MVP; later a Slack app to create tickets and post updates (FR-38, P2) |
+| D10 | Meta GSD | Reference only; Privacy Waves practices folded in as FR-42..51 |
+| D11 | Cut order if schedule grows | FR-47 (auto-close) and FR-42 (intake API) first |
+| D12 | Due dates | P0 (FR-44) |
+| D13 | WIP limits | Soft warning only (FR-18) |
+| D14 | Estimation | Story points only; planning poker explored post-MVP (FR-63) |
+| D15 | Workflows | One workflow per project (FR-14) |
+| D16 | Sprint scope changes | Allowed mid-sprint, with an indicator and recorded events (FR-64) |
+| D17 | Permissions | All users can view all projects; mutations need a per-project role (FR-65) |
+| D18 | Filters | Form-based for MVP; query language post-MVP (FR-60) |
+| D19 | Versions/releases | Post-MVP (FR-62) |
+| D20 | Scale target | 50k tickets, tens of concurrent users; no extra scaling complexity |
+| D21 | License | MIT (already in repo) |
+| D22 | Project roles | `contributor`, `maintainer`, `project_admin` confirmed (FR-65) |
+| D23 | Ticket edit rights | A contributor can edit and transition any ticket in the project, not only their own |
+| D24 | Private projects | Not needed; users not invited to a project can only view it |
+| D25 | Planning poker | Real-time voting (WebSocket) when built, post-MVP (FR-63) |
+
+## Open
+
+None. All questions are resolved; the next step is review and commit.
