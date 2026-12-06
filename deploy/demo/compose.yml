@@ -1,0 +1,31 @@
+# Demo stack: the app built from source plus a clean Postgres.
+#   make demo        start (http://localhost:8080)
+#   make demo-seed   load demo data
+#   make demo-down   stop and delete all demo data
+name: gsd-demo
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: gsd
+      POSTGRES_PASSWORD: gsd
+      POSTGRES_DB: gsd
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gsd"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build:
+      context: ../..
+      args:
+        VERSION: ${GSD_VERSION:-demo}
+    environment:
+      GSD_DATABASE_URL: postgres://gsd:gsd@db:5432/gsd?sslmode=disable
+      GSD_AUTO_MIGRATE: "true"
+    ports:
+      - "${GSD_PORT:-8080}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
