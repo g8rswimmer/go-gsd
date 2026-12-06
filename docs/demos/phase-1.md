@@ -42,14 +42,15 @@ Use a private window per user, or sign out between steps.
 | 3 | Sign in as `dave@demo.test` | Projects page lists GSD and WEB; "Your access" is `viewer` for both |
 | 4 | Open GSD | Ticket table with stage badges (Backlog, To Do, In Progress, Code Review, QA/Testing, Done), assignees, points. A notice says you can view but not change; there is no create form |
 | 5 | Filter by Status = Code Review; search `login`; filter Label = `auth` | The table narrows each time; filters survive a page reload (they are in the URL) |
-| 6 | Open GSD-3 | Fields, description, parent GSD-1, comments, and History showing every move from Backlog to Code Review. No edit, move, or comment controls |
-| 7 | Sign out, sign in as `carol@demo.test`, open GSD | A "New ticket" form is present. Create "Demo ticket" (type bug, priority high, 3 points, label `demo`) | 
-| 8 | Open the new ticket | It is in Backlog, reported by Carol, and History shows "created the ticket" and "set the stage to Backlog" |
-| 9 | Use "Move to" to take it In Progress, then Done | Badge changes colour; Done sets a Resolved time; History records each move. Move it back to In Progress: Resolved disappears (reopen) |
-| 10 | Edit it: change the title, assign it to Bob, set points to 5, add label `smoke` | History lists one line per changed field |
+| 6 | Open GSD-3 | Two-column page. Main panel: title, Description card, and an Activity area whose **Comments** tab is selected and **History** tab is not. Side panel: stage badge and collapsible **Details** (assignee, reporter, type, priority, points, parent, labels) and **Dates** sections. No edit, move, comment, or assign controls |
+| 6a | Click the **History** tab (or focus the tabs and press the right arrow), then click the Details and Dates headers | History lists every move from Backlog to Code Review with who and when; arrow keys, Home and End switch tabs; the side sections collapse and expand |
+| 7 | Sign out, sign in as `carol@demo.test`, open GSD | A "New ticket" form is present. Create "Demo ticket" (type bug, priority high, 3 points, label `demo`) |
+| 8 | Open the new ticket | It is in Backlog, reported by Carol. Open the History tab: "created the ticket" and "set the stage to Backlog" |
+| 9 | Use the stage dropdown at the top of the side panel to take it In Progress, then Done | Badge changes colour; Done sets a Resolved time; History records each move. Move it back to In Progress: Resolved disappears (reopen) |
+| 10 | Click **Edit** in the toolbar under the title: change the title, assign it to Bob, set points to 5, add label `smoke`. Then click **Assign to me** in the side panel | The edit form replaces the Description card; History lists one line per changed field; Assign to me assigns Carol and the link disappears |
 | 11 | Add a comment | Appears in the thread and in History |
 | 12 | Open GSD-3 (a ticket Carol did not create) and move it to QA/Testing | Allowed: contributors edit any ticket in the project |
-| 13 | On Carol's ticket, look for Delete | Not offered: contributors cannot delete |
+| 13 | On Carol's ticket, look in the toolbar for Delete | Not offered: contributors cannot delete |
 | 14 | Sign out, sign in as `bob@demo.test`, open Carol's ticket | Delete is offered (maintainer); delete it. It disappears from the list |
 | 15 | As Bob in GSD, look at "Access" | Table of members; no controls to change it (maintainers cannot manage membership) |
 | 16 | Sign out, sign in as `admin@demo.test`, open GSD "Access" | Role dropdowns and Remove buttons; add Dave as `contributor` |
@@ -118,5 +119,5 @@ The full API is described in `api/openapi.yaml`; a test fails if the spec and th
 - **No password change, reset, or user disable** yet; no login rate limiting (planned for Phase 6 hardening).
 - **No due dates, components, templates, or sprints** (Phases 2 and 3).
 - **Project settings screens** (rename, team assignment) are not built; projects are created and their access managed.
-- **The web UI has been type-checked and built, but there are no automated UI tests yet.** The API is covered by integration tests; the UI steps above are the manual check.
+- **No automated UI tests in the repo yet.** The ticket page was exercised once in headless Chrome during development (tabs and keyboard navigation, collapsing panels, moving, assigning, commenting, editing, the viewer's read-only view, and a 420px-wide layout). Playwright end-to-end tests are planned (see the testing strategy); the steps above are the manual check.
 - The `demo-phase-1` tag and image are created at the gate, after the demo is run by someone other than the author.

@@ -6,13 +6,15 @@ import {
   api,
   canDelete,
   canEdit,
+  type Comment,
   type HistoryEvent,
   type Project,
   type Status,
   type Ticket,
   type User,
 } from "../api";
-import { ErrorNote, Field, PriorityMark, StatusBadge, errorMessage, fmtTime, useLoad } from "../ui";
+import { useAuth } from "../auth";
+import { Avatar, ErrorNote, Field, Person, PriorityMark, StatusBadge, Tabs, errorMessage, fmtTime, useLoad } from "../ui";
 
 const projectKeyOf = (ticketKey: string) => ticketKey.slice(0, ticketKey.lastIndexOf("-"));
 
@@ -44,43 +46,21 @@ export function TicketPage() {
     return <main><p className="muted">Loading...</p></main>;
   }
 
-  const userList = users.data;
   return (
-    <main>
+    <main className="wide">
       <TicketView
+        key={key}
         ticket={ticket.data.data}
         etag={ticket.data.etag}
         project={project.data}
         statuses={workflow.data}
-        users={userList}
+        users={users.data}
+        comments={comments.data ?? []}
+        commentsError={comments.error}
+        history={history.data ?? []}
+        historyError={history.error}
         onChange={refresh}
       />
-      <section>
-        <h2>Comments</h2>
-        <ErrorNote error={comments.error} />
-        {comments.data?.length === 0 && <p className="muted">No comments yet.</p>}
-        <ul className="plain">
-          {comments.data?.map((c) => (
-            <li key={c.id} className="card">
-              <p className="meta"><strong>{c.author.name}</strong> · {fmtTime(c.created_at)}</p>
-              <p className="prose">{c.body}</p>
-            </li>
-          ))}
-        </ul>
-        {canEdit(project.data) && <AddComment ticketKey={key} onAdded={refresh} />}
-      </section>
-      <section>
-        <h2>History</h2>
-        <ErrorNote error={history.error} />
-        <ol className="plain history">
-          {history.data?.map((ev) => (
-            <li key={ev.id}>
-              <span className="meta">{fmtTime(ev.at)}</span> <strong>{ev.actor.name}</strong>{" "}
-              {describe(ev, userList)}
-            </li>
-          ))}
-        </ol>
-      </section>
     </main>
   );
 }
@@ -108,12 +88,18 @@ function TicketView(props: {
   project: Project;
   statuses: Status[];
   users: User[];
+  comments: Comment[];
+  commentsError: string | null;
+  history: HistoryEvent[];
+  historyError: string | null;
   onChange: () => void;
 }) {
   const { ticket: t, project, statuses, users } = props;
+  const { user: me } = useAuth();
   const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const editable = canEdit(project);
 
   async function run(action: () => Promise<unknown>) {
     setError(null);
@@ -136,62 +122,134 @@ function TicketView(props: {
     }
   }
 
+  const commentsPanel = (
+    <>
+      <ErrorNote error={props.commentsError} />
+      {props.comments.length === 0 && <p className="muted">No comments yet.</p>}
+      <ul className="plain comments">
+        {props.comments.map((c) => (
+          <li key={c.id} className="comment">
+            <Avatar user={c.author} />
+            <div>
+              <p className="meta"><strong>{c.author.name}</strong> · {fmtTime(c.created_at)}</p>
+              <p className="prose">{c.body}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {editable && <AddComment ticketKey={t.key} onAdded={props.onChange} />}
+    </>
+  );
+
+  const historyPanel = (
+    <>
+      <ErrorNote error={props.historyError} />
+      <ol className="plain history">
+        {props.history.map((ev) => (
+          <li key={ev.id}>
+            <Avatar user={ev.actor} small />
+            <span>
+              <strong>{ev.actor.name}</strong> {describe(ev, users)} <span className="meta">· {fmtTime(ev.at)}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+    </>
+  );
+
   return (
     <>
       <p className="crumbs">
         <Link to="/">Projects</Link> / <Link to={`/p/${t.project_key}`}>{t.project_key}</Link> / {t.key}
       </p>
-      <h1>
-        <span className="muted">{t.key}</span> {t.title}
-      </h1>
-      <div className="row stage">
-        <StatusBadge status={t.status} />
-        {canEdit(project) && (
-          <Field label="Move to">
-            <select
-              value={t.status.id}
-              onChange={(e) => run(() => api.transition(t.key, Number(e.target.value)))}
-            >
-              {statuses.map((s) => (<option key={s.id} value={s.id}>{s.name}</option>))}
-            </select>
-          </Field>
-        )}
-        {canEdit(project) && !editing && (
+      <h1>{t.title}</h1>
+      <div className="toolbar" role="toolbar" aria-label="Ticket actions">
+        <span className="muted key">{t.key}</span>
+        {editable && !editing && (
           <button className="secondary" onClick={() => setEditing(true)}>Edit</button>
         )}
         {canDelete(project) && <button className="danger" onClick={remove}>Delete</button>}
       </div>
       <ErrorNote error={error} />
 
-      {editing ? (
-        <EditForm
-          {...props}
-          onCancel={() => setEditing(false)}
-          onSaved={() => {
-            setEditing(false);
-            props.onChange();
-          }}
-          users={users}
-        />
-      ) : (
-        <>
-          <dl className="details">
-            <dt>Type</dt><dd>{t.type}</dd>
-            <dt>Priority</dt><dd><PriorityMark priority={t.priority} /> {t.priority}</dd>
-            <dt>Assignee</dt><dd>{t.assignee?.name ?? <span className="muted">Unassigned</span>}</dd>
-            <dt>Reporter</dt><dd>{t.reporter.name}</dd>
-            <dt>Story points</dt><dd>{t.points ?? <span className="muted">Not estimated</span>}</dd>
-            <dt>Parent</dt><dd>{t.parent_key ? <Link to={`/t/${t.parent_key}`}>{t.parent_key}</Link> : <span className="muted">None</span>}</dd>
-            <dt>Labels</dt>
-            <dd>{t.labels.length ? t.labels.map((l) => <span key={l} className="label">{l}</span>) : <span className="muted">None</span>}</dd>
-            <dt>Created</dt><dd>{fmtTime(t.created_at)}</dd>
-            <dt>Updated</dt><dd>{fmtTime(t.updated_at)}</dd>
-            {t.resolved_at && (<><dt>Resolved</dt><dd>{fmtTime(t.resolved_at)}</dd></>)}
-          </dl>
-          <h2>Description</h2>
-          {t.description ? <p className="prose">{t.description}</p> : <p className="muted">No description.</p>}
-        </>
-      )}
+      <div className="ticket-layout">
+        <div className="ticket-main">
+          {editing ? (
+            <EditForm
+              ticket={t}
+              etag={props.etag}
+              users={users}
+              onCancel={() => setEditing(false)}
+              onSaved={() => {
+                setEditing(false);
+                props.onChange();
+              }}
+            />
+          ) : (
+            <section className="card" aria-labelledby="description-heading">
+              <h2 id="description-heading" className="section-title">Description</h2>
+              {t.description ? <p className="prose">{t.description}</p> : <p className="muted">No description.</p>}
+            </section>
+          )}
+
+          <section aria-labelledby="activity-heading">
+            <h2 id="activity-heading" className="section-title">Activity</h2>
+            <Tabs
+              label="Activity"
+              tabs={[
+                { id: "comments", label: `Comments (${props.comments.length})`, panel: commentsPanel },
+                { id: "history", label: `History (${props.history.length})`, panel: historyPanel },
+              ]}
+            />
+          </section>
+        </div>
+
+        <aside className="ticket-side" aria-label="Ticket information">
+          {editable ? (
+            <select
+              aria-label="Status"
+              className={`status-select cat-${t.status.category}`}
+              value={t.status.id}
+              onChange={(e) => run(() => api.transition(t.key, Number(e.target.value)))}
+            >
+              {statuses.map((s) => (<option key={s.id} value={s.id}>{s.name}</option>))}
+            </select>
+          ) : (
+            <StatusBadge status={t.status} />
+          )}
+
+          <details className="panel" open>
+            <summary>Details</summary>
+            <dl className="details">
+              <dt>Assignee</dt>
+              <dd>
+                {t.assignee ? <Person user={t.assignee} /> : <span className="muted">Unassigned</span>}
+                {editable && me && t.assignee?.id !== me.id && (
+                  <button className="link" onClick={() => run(() => api.updateTicket(t.key, { assignee_id: me.id }, props.etag))}>
+                    Assign to me
+                  </button>
+                )}
+              </dd>
+              <dt>Reporter</dt><dd><Person user={t.reporter} /></dd>
+              <dt>Type</dt><dd>{t.type}</dd>
+              <dt>Priority</dt><dd><PriorityMark priority={t.priority} /> {t.priority}</dd>
+              <dt>Story points</dt><dd>{t.points ?? <span className="muted">Not estimated</span>}</dd>
+              <dt>Parent</dt><dd>{t.parent_key ? <Link to={`/t/${t.parent_key}`}>{t.parent_key}</Link> : <span className="muted">None</span>}</dd>
+              <dt>Labels</dt>
+              <dd>{t.labels.length ? t.labels.map((l) => <span key={l} className="label first">{l}</span>) : <span className="muted">None</span>}</dd>
+            </dl>
+          </details>
+
+          <details className="panel" open>
+            <summary>Dates</summary>
+            <dl className="details">
+              <dt>Created</dt><dd>{fmtTime(t.created_at)}</dd>
+              <dt>Updated</dt><dd>{fmtTime(t.updated_at)}</dd>
+              {t.resolved_at && (<><dt>Resolved</dt><dd>{fmtTime(t.resolved_at)}</dd></>)}
+            </dl>
+          </details>
+        </aside>
+      </div>
     </>
   );
 }
@@ -301,7 +359,7 @@ function AddComment({ ticketKey, onAdded }: { ticketKey: string; onAdded: () => 
   }
 
   return (
-    <form onSubmit={submit} className="stack">
+    <form onSubmit={submit} className="stack composer">
       <Field label="Add a comment">
         <textarea rows={3} required value={body} onChange={(e) => setBody(e.target.value)} />
       </Field>

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import type { Category, Priority, StatusRef } from "./api";
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import type { Category, Priority, StatusRef, UserRef } from "./api";
 
 export const errorMessage = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong");
 
@@ -79,4 +79,101 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[]): Loaded<T> {
 
   const reload = useCallback(() => setTick((t) => t + 1), []);
   return { data, error, loading, reload };
+}
+
+export interface TabSpec {
+  id: string;
+  label: string;
+  panel: ReactNode;
+}
+
+/**
+ * Accessible tab set (WAI-ARIA tabs pattern). The first tab is selected by
+ * default; every panel stays mounted so unsaved input survives a tab switch.
+ */
+export function Tabs({ label, tabs }: { label: string; tabs: TabSpec[] }) {
+  const [selected, setSelected] = useState(tabs[0]?.id);
+  const base = useId();
+  const refs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  function onKeyDown(e: KeyboardEvent, index: number) {
+    const last = tabs.length - 1;
+    const next =
+      e.key === "ArrowRight" ? (index + 1) % tabs.length
+      : e.key === "ArrowLeft" ? (index - 1 + tabs.length) % tabs.length
+      : e.key === "Home" ? 0
+      : e.key === "End" ? last
+      : null;
+    if (next === null) return;
+    e.preventDefault();
+    const id = tabs[next].id;
+    setSelected(id);
+    refs.current[id]?.focus();
+  }
+
+  return (
+    <div className="tabs">
+      <div role="tablist" aria-label={label} className="tablist">
+        {tabs.map((t, i) => (
+          <button
+            key={t.id}
+            ref={(el) => {
+              refs.current[t.id] = el;
+            }}
+            role="tab"
+            type="button"
+            id={`${base}-tab-${t.id}`}
+            aria-selected={selected === t.id}
+            aria-controls={`${base}-panel-${t.id}`}
+            tabIndex={selected === t.id ? 0 : -1}
+            className="tab"
+            onClick={() => setSelected(t.id)}
+            onKeyDown={(e) => onKeyDown(e, i)}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+      {tabs.map((t) => (
+        <div
+          key={t.id}
+          role="tabpanel"
+          id={`${base}-panel-${t.id}`}
+          aria-labelledby={`${base}-tab-${t.id}`}
+          hidden={selected !== t.id}
+          className="tabpanel"
+        >
+          {t.panel}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Initials in a coloured circle; the colour is stable per user. */
+export function Avatar({ user, small = false }: { user: UserRef; small?: boolean }) {
+  const initials = user.name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0].toUpperCase())
+    .join("");
+  return (
+    <span
+      className={small ? "avatar small" : "avatar"}
+      style={{ background: `hsl(${(user.id * 67) % 360} 45% 36%)` }}
+      aria-hidden="true"
+    >
+      {initials}
+    </span>
+  );
+}
+
+export function Person({ user }: { user: UserRef }) {
+  return (
+    <span className="person">
+      <Avatar user={user} small />
+      {user.name}
+    </span>
+  );
 }
