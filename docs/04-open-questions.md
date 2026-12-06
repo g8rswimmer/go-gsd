@@ -30,6 +30,23 @@
 | D24 | Private projects | Not needed; users not invited to a project can only view it |
 | D25 | Planning poker | Real-time voting (WebSocket) when built, post-MVP (FR-63) |
 
+## Phase 1 implementation decisions (please review)
+
+These were not specified in the requirements; Phase 1 picked a default so work could proceed. Reverse any you disagree with.
+
+| # | Decision | Where |
+|---|----------|-------|
+| P1 | Only org admins create users and teams. Any org member can create a project and becomes its project admin. | FR-2, FR-3, FR-5 |
+| P2 | Org roles are `admin` and `member`; there is no separate `viewer` org role (viewing is implicit, per D17/D24). | FR-2 |
+| P3 | Any user can be an assignee, including users with no project role. | FR-6 |
+| P4 | Deleting a ticket is allowed for maintainers and up, and hard-deletes its comments and history. | FR-6, FR-65 |
+| P5 | Phase 1 allows any-to-any status transitions; configurable transitions arrive in Phase 2. | FR-14 |
+| P6 | Sub-task needs a parent that is not an epic or sub-task; epics have no parent; parents must be in the same project. | FR-6 |
+| P7 | Sessions last 7 days, are not renewed, and there is no password change/reset or user disable yet. | FR-1 |
+| P8 | Descriptions and comments are plain text in Phase 1 (no markdown rendering yet). | FR-6 |
+| P9 | The first admin on a real install is created from `GSD_ADMIN_EMAIL` / `GSD_ADMIN_PASSWORD`; the demo seed creates its own accounts. | FR-1 |
+| P10 | Hand-written SQL with pgx instead of `sqlc` (architecture updated). | NFR |
+
 ## Open
 
 None. All questions are resolved; the next step is review and commit.

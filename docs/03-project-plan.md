@@ -8,9 +8,9 @@ Estimates assume 1-2 engineers and are rough; refine after Phase 0. Each phase e
 
 Each demo artifact consists of:
 
-1. **Tagged build:** a git tag per phase (`demo-phase-N`, with `v0.1.0` for the release) and a published container image of that tag.
+1. **Tagged build:** a git tag per phase (`demo-phase-N`, with `v0.1.0` for the release) and a published container image of that tag. Pushing the tag runs `.github/workflows/release.yml`, which builds the demo stack from the tag, runs `make demo-smoke`, and only then publishes `ghcr.io/<repo>:<tag>` and a GitHub release. To publish an older tag, run the workflow manually with that tag as `ref`.
 2. **One-command run:** `docker compose -f deploy/demo/compose.yml up` (or `make demo`) starts the app on that build with a clean database.
-3. **Seed data:** a repeatable seed (`make demo-seed`) with a realistic org, users in each role, projects, tickets, and, from Phase 3 on, closed sprints with history so metrics have data to show. Seeds are cumulative: each phase extends the previous one.
+3. **Seed data:** a repeatable seed (`make demo-seed`) and a scripted API check (`make demo-smoke`, `scripts/demo-smoke.sh`) with a realistic org, users in each role, projects, tickets, and, from Phase 3 on, closed sprints with history so metrics have data to show. Seeds are cumulative: each phase extends the previous one.
 4. **Demo script:** `docs/demos/phase-N.md` with the exact click-path or API calls, the expected result at each step, and the demo logins.
 5. **Test checklist:** the same file lists acceptance checks mapped to the FR numbers delivered in the phase, so a reviewer can mark each pass or fail.
 6. **Known limitations:** anything in the phase scope that is not working yet.
@@ -30,8 +30,9 @@ Gate steps: build tagged and image published, fresh `compose up` plus seed verif
 - Ticket CRUD, comments, labels, `ticket_events` history (FR-6, 8, 9)
 - Default workflow with statuses and categories (FR-13, 15)
 - Ticket list and detail pages
+- Release workflow: pushing a `demo-phase-*` or `v*` tag gates on the demo smoke test, then publishes the container image and a GitHub release
 - **Exit:** a user can create projects and tickets and see current stage and history
-- **Demo artifact:** `demo-phase-1` build; seed with admin, contributor, and read-only users, two projects, and tickets in several statuses; script covers login, creating a project and tickets, history view, and a read-only user being refused a mutation (FR-1..3, 5..9, 13, 15, 65)
+- **Demo artifact:** `demo-phase-1` build; seed with admin, contributor, and read-only users, two projects, and tickets in several statuses; script covers login, creating a project and tickets, history view, and a read-only user being refused a mutation (FR-1..3, 5..9, 13, 15, 65); see `docs/demos/phase-1.md`
 
 ## Phase 2 - Workflow and Kanban (2 weeks)
 - Configurable workflow and transitions (FR-14)

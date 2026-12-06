@@ -1,0 +1,44 @@
+package auth
+
+import "github.com/g8rswimmer/go-gsd/internal/domain"
+
+// Permission is an action within a project. Reading is not a permission:
+// every authenticated user can view every project.
+type Permission int
+
+const (
+	// PermTicketWrite: create and edit any ticket, comment, transition.
+	PermTicketWrite Permission = iota
+	// PermTicketDelete: delete tickets.
+	PermTicketDelete
+	// PermProjectManage: manage project membership and settings.
+	PermProjectManage
+)
+
+// minRole is the lowest project role granting each permission.
+var minRole = map[Permission]domain.ProjectRole{
+	PermTicketWrite:   domain.ProjectContributor,
+	PermTicketDelete:  domain.ProjectMaintainer,
+	PermProjectManage: domain.ProjectAdmin,
+}
+
+var roleRank = map[domain.ProjectRole]int{
+	domain.ProjectContributor: 1,
+	domain.ProjectMaintainer:  2,
+	domain.ProjectAdmin:       3,
+}
+
+// Allowed reports whether a user with org role orgRole and project role
+// projectRole (empty for no explicit role) may perform p. Org admins may do
+// anything.
+func Allowed(orgRole domain.Role, projectRole domain.ProjectRole, p Permission) bool {
+	if orgRole == domain.RoleAdmin {
+		return true
+	}
+	need, ok := minRole[p]
+	if !ok {
+		return false
+	}
+	have, ok := roleRank[projectRole]
+	return ok && have >= roleRank[need]
+}

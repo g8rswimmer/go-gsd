@@ -14,8 +14,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/g8rswimmer/go-gsd/internal/auth"
 	"github.com/g8rswimmer/go-gsd/internal/config"
+	"github.com/g8rswimmer/go-gsd/internal/domain"
 	"github.com/g8rswimmer/go-gsd/internal/httpapi"
+	"github.com/g8rswimmer/go-gsd/internal/seed"
 	"github.com/g8rswimmer/go-gsd/internal/store"
 	"github.com/g8rswimmer/go-gsd/web"
 )
@@ -35,6 +38,9 @@ func run(args []string) error {
 	if len(args) > 0 {
 		cmd = args[0]
 	}
+	if cmd != "serve" && cmd != "migrate" && cmd != "seed" {
+		return fmt.Errorf("unknown command %q (want serve, migrate, or seed)", cmd)
+	}
 
 	cfg, err := config.Load(os.Getenv)
 	if err != nil {
@@ -52,22 +58,19 @@ func run(args []string) error {
 	defer st.Close()
 
 	switch cmd {
-	case "serve":
-		return serve(ctx, cfg, logger, st)
 	case "migrate":
 		return st.Migrate(ctx)
 	case "seed":
 		if err := st.Migrate(ctx); err != nil {
 			return err
 		}
-		id, err := st.EnsureOrg(ctx, cfg.DefaultOrg, cfg.DefaultOrg)
+		orgID, err := st.EnsureOrg(ctx, cfg.DefaultOrg, cfg.DefaultOrg)
 		if err != nil {
 			return err
 		}
-		logger.Info("seeded", "org", cfg.DefaultOrg, "org_id", id)
-		return nil
+		return seed.Run(ctx, st, orgID, logger)
 	default:
-		return fmt.Errorf("unknown command %q (want serve, migrate, or seed)", cmd)
+		return serve(ctx, cfg, logger, st)
 	}
 }
 
@@ -79,14 +82,32 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, st *stor
 		logger.Info("migrations applied")
 	}
 
+	orgID, err := st.EnsureOrg(ctx, cfg.DefaultOrg, cfg.DefaultOrg)
+	if err != nil {
+		return err
+	}
+	if cfg.AdminEmail != "" {
+		if err := bootstrapAdmin(ctx, st, orgID, cfg, logger); err != nil {
+			return err
+		}
+	}
+
 	static, err := web.Dist()
 	if err != nil {
 		return err
 	}
 
 	srv := &http.Server{
-		Addr:              cfg.Addr,
-		Handler:           httpapi.New(logger, st, version, static),
+		Addr: cfg.Addr,
+		Handler: httpapi.New(httpapi.Deps{
+			Logger:       logger,
+			Ping:         st,
+			Store:        st,
+			OrgID:        orgID,
+			Version:      version,
+			Static:       static,
+			CookieSecure: cfg.CookieSecure,
+		}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
@@ -108,4 +129,29 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, st *stor
 		defer cancel()
 		return srv.Shutdown(shutdownCtx)
 	}
+}
+
+// bootstrapAdmin creates the configured org admin if that email has no account yet.
+func bootstrapAdmin(ctx context.Context, st *store.Store, orgID int64, cfg config.Config, logger *slog.Logger) error {
+	email := domain.NormalizeEmail(cfg.AdminEmail)
+	if !domain.ValidEmail(email) {
+		return fmt.Errorf("GSD_ADMIN_EMAIL %q is not a valid email", cfg.AdminEmail)
+	}
+	if _, err := st.UserByEmail(ctx, orgID, email); err == nil {
+		return nil
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	if err := auth.ValidatePassword(cfg.AdminPassword, domain.MinPasswordLn); err != nil {
+		return fmt.Errorf("GSD_ADMIN_PASSWORD: %w", err)
+	}
+	hash, err := auth.HashPassword(cfg.AdminPassword)
+	if err != nil {
+		return err
+	}
+	if _, err := st.CreateUser(ctx, orgID, email, "Administrator", hash, domain.RoleAdmin); err != nil {
+		return fmt.Errorf("bootstrap admin: %w", err)
+	}
+	logger.Info("bootstrap admin created", "email", email)
+	return nil
 }

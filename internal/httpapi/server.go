@@ -4,16 +4,19 @@ package httpapi
 
 import (
 	"context"
-	"encoding/json"
 	"io/fs"
 	"log/slog"
 	"net/http"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+
+	"github.com/g8rswimmer/go-gsd/internal/auth"
+	"github.com/g8rswimmer/go-gsd/internal/store"
 )
 
 // Pinger reports whether a dependency (the database) is reachable.
@@ -21,12 +24,37 @@ type Pinger interface {
 	Ping(ctx context.Context) error
 }
 
-// New builds the HTTP handler. static is the built web UI; it may be nil.
-func New(logger *slog.Logger, db Pinger, version string, static fs.FS) http.Handler {
+// Deps are the server's collaborators.
+type Deps struct {
+	Logger       *slog.Logger
+	Ping         Pinger
+	Store        *store.Store
+	OrgID        int64 // the single org of this install (MVP)
+	Version      string
+	Static       fs.FS // built web UI; may be nil
+	CookieSecure bool
+}
+
+// Server holds the dependencies shared by handlers.
+type Server struct {
+	Deps
+	dummyHash func() string // hash verified for unknown emails to equalize login timing
+}
+
+// New builds the HTTP handler.
+func New(d Deps) http.Handler {
+	s := &Server{Deps: d}
+	var once sync.Once
+	var hash string
+	s.dummyHash = func() string {
+		once.Do(func() { hash, _ = auth.HashPassword("gsd-dummy-password") })
+		return hash
+	}
+
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	r.Use(middleware.Recoverer)
-	r.Use(requestLogger(logger))
+	r.Use(requestLogger(d.Logger))
 
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -34,8 +62,8 @@ func New(logger *slog.Logger, db Pinger, version string, static fs.FS) http.Hand
 	r.Get("/readyz", func(w http.ResponseWriter, req *http.Request) {
 		ctx, cancel := context.WithTimeout(req.Context(), 2*time.Second)
 		defer cancel()
-		if err := db.Ping(ctx); err != nil {
-			logger.Error("readiness check failed", "err", err)
+		if err := d.Ping.Ping(ctx); err != nil {
+			d.Logger.Error("readiness check failed", "err", err)
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "unavailable"})
 			return
 		}
@@ -43,16 +71,54 @@ func New(logger *slog.Logger, db Pinger, version string, static fs.FS) http.Hand
 	})
 
 	r.Route("/api/v1", func(r chi.Router) {
-		r.Get("/version", func(w http.ResponseWriter, _ *http.Request) {
-			writeJSON(w, http.StatusOK, map[string]string{"version": version})
-		})
+		r.Use(sameOrigin)
 		r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+			problem(w, http.StatusNotFound, "not found")
+		})
+		r.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) {
+			problem(w, http.StatusMethodNotAllowed, "method not allowed")
+		})
+
+		r.Get("/version", func(w http.ResponseWriter, _ *http.Request) {
+			writeJSON(w, http.StatusOK, map[string]string{"version": d.Version})
+		})
+		r.Post("/auth/login", s.login)
+
+		r.Group(func(r chi.Router) {
+			r.Use(s.requireAuth)
+			r.Post("/auth/logout", s.logout)
+			r.Get("/me", s.me)
+
+			r.Get("/users", s.listUsers)
+			r.With(requireAdmin).Post("/users", s.createUser)
+
+			r.Get("/teams", s.listTeams)
+			r.With(requireAdmin).Post("/teams", s.createTeam)
+			r.With(requireAdmin).Post("/teams/{teamID}/members", s.addTeamMember)
+			r.With(requireAdmin).Delete("/teams/{teamID}/members/{userID}", s.removeTeamMember)
+
+			r.Get("/projects", s.listProjects)
+			r.Post("/projects", s.createProject)
+			r.Get("/projects/{key}", s.getProject)
+			r.Get("/projects/{key}/workflow", s.getWorkflow)
+			r.Get("/projects/{key}/members", s.listProjectMembers)
+			r.Put("/projects/{key}/members/{userID}", s.setProjectMember)
+			r.Delete("/projects/{key}/members/{userID}", s.removeProjectMember)
+			r.Get("/projects/{key}/tickets", s.listTickets)
+			r.Post("/projects/{key}/tickets", s.createTicket)
+
+			r.Get("/tickets/{ticketKey}", s.getTicket)
+			r.Patch("/tickets/{ticketKey}", s.updateTicket)
+			r.Delete("/tickets/{ticketKey}", s.deleteTicket)
+			r.Post("/tickets/{ticketKey}/transition", s.transitionTicket)
+			r.Get("/tickets/{ticketKey}/comments", s.listComments)
+			r.Post("/tickets/{ticketKey}/comments", s.addComment)
+			r.Get("/tickets/{ticketKey}/history", s.listHistory)
 		})
 	})
 
-	if static != nil {
-		r.NotFound(spaHandler(static))
+	if d.Static != nil {
+		r.NotFound(spaHandler(d.Static))
 	}
 	return r
 }
@@ -92,10 +158,4 @@ func requestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 			)
 		})
 	}
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
 }

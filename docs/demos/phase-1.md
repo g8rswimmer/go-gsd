@@ -1,0 +1,122 @@
+# Demo: Phase 1 - Identity and tickets
+
+Build tag: `demo-phase-1`. Delivers: accounts and sessions, org roles, per-project permissions, teams, projects, the default workflow, tickets with comments and labels, an append-only history, and the web pages to use them.
+
+Requirements covered: FR-1, 2, 3, 5, 6, 7, 8, 9, 13, 15, 65 (FR-11 search and filter is partly in: see known limitations).
+
+## Run it
+
+Requires Docker.
+
+```sh
+make demo         # builds from source and starts app + clean Postgres
+make demo-seed    # loads the demo organization (idempotent)
+make demo-smoke   # optional: 29 scripted API checks against the running stack
+```
+
+Or run the published image for a tagged phase: `ghcr.io/g8rswimmer/go-gsd:demo-phase-1` (needs a Postgres; see the README).
+
+App: http://localhost:8080. Stop and wipe all data with `make demo-down`.
+
+### Demo accounts
+
+All passwords are `demo-password`.
+
+| Login | Org role | Access |
+|-------|----------|--------|
+| `admin@demo.test` (Alice Admin) | admin | Everything. Project admin of GSD. |
+| `bob@demo.test` (Bob Maintainer) | member | Maintainer in GSD; project admin of WEB |
+| `carol@demo.test` (Carol Contributor) | member | Contributor in GSD and WEB |
+| `dave@demo.test` (Dave Viewer) | member | No project roles: read-only everywhere |
+
+Seed data: projects `GSD` (9 tickets across every stage, including an epic with stories and sub-tasks, a bug, comments, and full history) and `WEB` (4 tickets), and a team "Platform".
+
+## Demo script (web UI)
+
+Use a private window per user, or sign out between steps.
+
+| # | Step | Expected |
+|---|------|----------|
+| 1 | Open http://localhost:8080 | Sign-in page |
+| 2 | Sign in with a wrong password | "invalid email or password"; same message for an unknown email |
+| 3 | Sign in as `dave@demo.test` | Projects page lists GSD and WEB; "Your access" is `viewer` for both |
+| 4 | Open GSD | Ticket table with stage badges (Backlog, To Do, In Progress, Code Review, QA/Testing, Done), assignees, points. A notice says you can view but not change; there is no create form |
+| 5 | Filter by Status = Code Review; search `login`; filter Label = `auth` | The table narrows each time; filters survive a page reload (they are in the URL) |
+| 6 | Open GSD-3 | Fields, description, parent GSD-1, comments, and History showing every move from Backlog to Code Review. No edit, move, or comment controls |
+| 7 | Sign out, sign in as `carol@demo.test`, open GSD | A "New ticket" form is present. Create "Demo ticket" (type bug, priority high, 3 points, label `demo`) | 
+| 8 | Open the new ticket | It is in Backlog, reported by Carol, and History shows "created the ticket" and "set the stage to Backlog" |
+| 9 | Use "Move to" to take it In Progress, then Done | Badge changes colour; Done sets a Resolved time; History records each move. Move it back to In Progress: Resolved disappears (reopen) |
+| 10 | Edit it: change the title, assign it to Bob, set points to 5, add label `smoke` | History lists one line per changed field |
+| 11 | Add a comment | Appears in the thread and in History |
+| 12 | Open GSD-3 (a ticket Carol did not create) and move it to QA/Testing | Allowed: contributors edit any ticket in the project |
+| 13 | On Carol's ticket, look for Delete | Not offered: contributors cannot delete |
+| 14 | Sign out, sign in as `bob@demo.test`, open Carol's ticket | Delete is offered (maintainer); delete it. It disappears from the list |
+| 15 | As Bob in GSD, look at "Access" | Table of members; no controls to change it (maintainers cannot manage membership) |
+| 16 | Sign out, sign in as `admin@demo.test`, open GSD "Access" | Role dropdowns and Remove buttons; add Dave as `contributor` |
+| 17 | Sign in as Dave again | Dave can now create tickets in GSD but still not in WEB |
+| 18 | As Alice, remove Dave; then try to remove or demote the only project admin | Dave is a viewer again; the last project admin cannot be removed ("a project must keep at least one project admin") |
+| 19 | As anyone, "New project": key `DEMO`, name "Demo" | You become its project admin; the project starts with the six default stages |
+| 20 | Reload GSD-3 in two tabs, edit the title in both, save the second | The second save is refused: "the resource was modified by someone else; reload and retry" |
+
+### API spot checks
+
+```sh
+# Anonymous requests are refused
+curl -i localhost:8080/api/v1/projects                                  # 401, application/problem+json
+
+# Log in, then read with the cookie
+curl -c jar -H 'Content-Type: application/json' \
+  -d '{"email":"dave@demo.test","password":"demo-password"}' localhost:8080/api/v1/auth/login
+curl -b jar localhost:8080/api/v1/tickets/GSD-3/history
+
+# A viewer cannot write
+curl -b jar -i -H 'Content-Type: application/json' -d '{"title":"x"}' \
+  localhost:8080/api/v1/projects/GSD/tickets                            # 403
+
+# A cross-origin write is rejected even with a valid session
+curl -b jar -i -H 'Origin: https://evil.example' -H 'Content-Type: application/json' \
+  -d '{"title":"x"}' localhost:8080/api/v1/projects/GSD/tickets         # 403
+```
+
+The full API is described in `api/openapi.yaml`; a test fails if the spec and the router disagree.
+
+## Test checklist
+
+| Check | Requirement | Pass? |
+|-------|-------------|-------|
+| Email + password login and logout; wrong credentials give one generic error | FR-1, NFR-4 | |
+| Session cookie is HttpOnly and SameSite=Lax; passwords stored as argon2id | NFR-4 | |
+| Org roles admin and member exist; only admins create users and teams | FR-2 | |
+| Teams can be created and have members (API) | FR-3 | |
+| Any signed-in user can view every project, board data, ticket, and history | FR-2 | |
+| A user with no project role cannot create, edit, transition, comment, or delete | FR-65 | |
+| Contributor edits any ticket; cannot delete or manage members | FR-65 | |
+| Maintainer also deletes tickets; cannot manage members | FR-65 | |
+| Project admin manages members; last project admin is protected | FR-65 | |
+| Org admin acts in any project without a role | FR-65 | |
+| Roles do not carry across projects | FR-65 | |
+| Project key is validated and unique; creator becomes project admin | FR-5 | |
+| Ticket IDs are `KEY-N`, sequential and gap-free under concurrent creation | FR-7 | |
+| Ticket CRUD with type, priority, assignee, reporter, labels, points, parent | FR-6 | |
+| Sub-task / epic parent rules enforced | FR-6 | |
+| Comments on tickets | FR-8 | |
+| Every field change, status move, comment, and creation is in the history, with actor and time | FR-9 | |
+| Current stage is shown on list and detail; default workflow has six stages in three categories | FR-13, FR-15 | |
+| Moving to a done-category stage sets resolved time; reopening clears it | FR-53 | |
+| Stale edit is refused (ETag / If-Match) | architecture 7 | |
+| Unknown routes and bad input return problem+json errors | NFR-5 | |
+| `make demo-smoke` passes (29 checks) | plan: demo gate | |
+| CI green, including the demo job | plan: Phase 1 exit | |
+
+## Known limitations
+
+- **No board, drag/drop, or WIP limits yet** (Phase 2). The list view is the only view of tickets.
+- **Any-to-any transitions.** Every status is reachable from every other; configurable workflows and transitions arrive in Phase 2 (FR-14, FR-52).
+- **Filters are basic.** Status, assignee, type, label, and text search work; saved filters, due date, epic, and component filters come later (FR-60).
+- **Descriptions and comments are plain text**, not rendered markdown. Rendering needs a sanitizing renderer and is left for a later phase.
+- **No user or team screens in the web UI.** Admins create users and teams through the API (`POST /api/v1/users`, `/teams`); the demo seed creates them for you. First admin on a real install comes from `GSD_ADMIN_EMAIL` and `GSD_ADMIN_PASSWORD`.
+- **No password change, reset, or user disable** yet; no login rate limiting (planned for Phase 6 hardening).
+- **No due dates, components, templates, or sprints** (Phases 2 and 3).
+- **Project settings screens** (rename, team assignment) are not built; projects are created and their access managed.
+- **The web UI has been type-checked and built, but there are no automated UI tests yet.** The API is covered by integration tests; the UI steps above are the manual check.
+- The `demo-phase-1` tag and image are created at the gate, after the demo is run by someone other than the author.

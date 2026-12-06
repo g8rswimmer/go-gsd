@@ -1,4 +1,4 @@
-.PHONY: build test test-integration lint vet web run db-up db-down demo demo-seed demo-down ci
+.PHONY: build test test-integration lint vet web run db-up db-down demo demo-seed demo-smoke demo-down ci
 
 VERSION ?= dev
 DEMO_COMPOSE := docker compose -f deploy/demo/compose.yml
@@ -40,6 +40,9 @@ demo:
 
 demo-seed:
 	$(DEMO_COMPOSE) run --rm app seed
+
+demo-smoke:
+	./scripts/demo-smoke.sh
 
 demo-down:
 	$(DEMO_COMPOSE) down -v
