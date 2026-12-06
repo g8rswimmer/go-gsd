@@ -1,0 +1,107 @@
+package seed
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/g8rswimmer/go-gsd/internal/auth"
+	"github.com/g8rswimmer/go-gsd/internal/domain"
+	"github.com/g8rswimmer/go-gsd/internal/store"
+)
+
+func TestRunLoadsDemoDataIdempotently(t *testing.T) {
+	url := os.Getenv("GSD_TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("GSD_TEST_DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	st, err := store.Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	slug := fmt.Sprintf("seed-%d", time.Now().UnixNano())
+	orgID, err := st.EnsureOrg(ctx, slug, slug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	if err := Run(ctx, st, orgID, logger); err != nil {
+		t.Fatal(err)
+	}
+	if err := Run(ctx, st, orgID, logger); err != nil { // second run changes nothing
+		t.Fatal(err)
+	}
+
+	// Every demo account can log in with the demo password.
+	for _, u := range users {
+		user, hash, err := st.UserForLogin(ctx, orgID, u.email)
+		if err != nil || !auth.VerifyPassword(DemoPassword, hash) || user.Role != u.role {
+			t.Errorf("demo login %s: user=%+v err=%v", u.email, user, err)
+		}
+	}
+
+	// Roles match the demo script.
+	gsd, err := st.ProjectByKey(ctx, orgID, "GSD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	roleOf := func(email string) domain.ProjectRole {
+		u, _, err := st.UserForLogin(ctx, orgID, email)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := st.ProjectRole(ctx, gsd.ID, u.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	for email, want := range map[string]domain.ProjectRole{
+		AdminEmail: domain.ProjectAdmin, MaintainerEmail: domain.ProjectMaintainer,
+		ContributorEmail: domain.ProjectContributor, ViewerEmail: "",
+	} {
+		if got := roleOf(email); got != want {
+			t.Errorf("GSD role of %s = %q, want %q", email, got, want)
+		}
+	}
+
+	// Tickets exist across several statuses, have history, and Done ones are resolved.
+	tickets, _, err := st.ListTickets(ctx, gsd.ID, store.TicketFilter{Limit: 200})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tickets) != len(gsdTickets) {
+		t.Fatalf("GSD tickets = %d, want %d", len(tickets), len(gsdTickets))
+	}
+	statuses := map[string]bool{}
+	for _, tk := range tickets {
+		statuses[tk.Status.Name] = true
+		if (tk.Status.Category == domain.CategoryDone) != (tk.ResolvedAt != nil) {
+			t.Errorf("%s: status %s but resolved_at=%v", tk.Key, tk.Status.Name, tk.ResolvedAt)
+		}
+	}
+	if len(statuses) < 5 {
+		t.Errorf("demo tickets cover only %d statuses: %v", len(statuses), statuses)
+	}
+	events, err := st.ListEvents(ctx, gsd.ID, 2) // "Users can log in and out" went Backlog to Done
+	if err != nil || len(events) < 7 {
+		t.Errorf("history of GSD-2: %d events, err %v", len(events), err)
+	}
+	web, err := st.ProjectByKey(ctx, orgID, "WEB")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wt, _, _ := st.ListTickets(ctx, web.ID, store.TicketFilter{}); len(wt) != len(webTickets) {
+		t.Errorf("WEB tickets = %d", len(wt))
+	}
+}

@@ -18,7 +18,7 @@ func (f fakePinger) Ping(context.Context) error { return f.err }
 
 func newTestServer(db Pinger) http.Handler {
 	static := fstest.MapFS{"index.html": {Data: []byte("<html>app</html>")}, "app.js": {Data: []byte("js")}}
-	return New(slog.New(slog.NewTextHandler(io.Discard, nil)), db, "test", static)
+	return New(Deps{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Ping: db, Version: "test", Static: static})
 }
 
 func do(h http.Handler, path string) *httptest.ResponseRecorder {

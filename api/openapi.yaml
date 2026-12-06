@@ -1,15 +1,25 @@
 openapi: 3.0.3
 info:
   title: go-gsd API
-  version: 0.0.0
-  description: REST API for go-gsd. Skeleton for Phase 0; endpoints are added per phase.
+  version: 0.1.0
+  description: |
+    REST API for go-gsd. Endpoints are added per phase; this is Phase 1: accounts,
+    teams, projects, tickets, comments, and history.
+
+    Authentication is a session cookie (`gsd_session`) from `POST /auth/login`.
+    Every authenticated user can read every project. Changing a project needs a
+    project role: contributor (tickets, comments, transitions), maintainer (also
+    delete tickets), project_admin (also manage membership). Org admins can do
+    everything. Errors are RFC 7807 problem documents.
 servers:
   - url: /api/v1
+security:
+  - sessionCookie: []
 paths:
   /version:
     get:
       summary: Server version
-      operationId: getVersion
+      security: []
       responses:
         "200":
           description: Current server version
@@ -19,6 +29,560 @@ paths:
                 type: object
                 required: [version]
                 properties:
-                  version:
-                    type: string
-                    example: v0.1.0
+                  version: { type: string, example: v0.1.0 }
+
+  /auth/login:
+    post:
+      summary: Log in and start a session
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        "200":
+          description: Logged in; the session cookie is set
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Problem" }
+  /auth/logout:
+    post:
+      summary: End the session
+      responses:
+        "204": { description: Logged out }
+  /me:
+    get:
+      summary: The current user
+      responses:
+        "200":
+          description: The current user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Problem" }
+
+  /users:
+    get:
+      summary: List users
+      responses:
+        "200":
+          description: All users in the organization
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserList" }
+    post:
+      summary: Create a user (org admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, name, password]
+              properties:
+                email: { type: string, format: email }
+                name: { type: string, maxLength: 100 }
+                password: { type: string, minLength: 12, maxLength: 256 }
+                role: { type: string, enum: [admin, member], default: member }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+
+  /teams:
+    get:
+      summary: List teams with members
+      responses:
+        "200":
+          description: All teams
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Team" }
+    post:
+      summary: Create a team (org admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 100 }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Team" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /teams/{teamID}/members:
+    post:
+      summary: Add a user to a team (org admin); adding an existing member is a no-op
+      parameters: [{ $ref: "#/components/parameters/TeamID" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [user_id]
+              properties:
+                user_id: { type: integer, format: int64 }
+      responses:
+        "204": { description: Added }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /teams/{teamID}/members/{userID}:
+    delete:
+      summary: Remove a user from a team (org admin)
+      parameters:
+        - { $ref: "#/components/parameters/TeamID" }
+        - { $ref: "#/components/parameters/UserID" }
+      responses:
+        "204": { description: Removed }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /projects:
+    get:
+      summary: List projects with the caller's access
+      responses:
+        "200":
+          description: All projects
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Project" }
+    post:
+      summary: Create a project; the creator becomes its project_admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key, name]
+              properties:
+                key: { type: string, pattern: "^[A-Z][A-Z0-9]{1,9}$", example: GSD }
+                name: { type: string, maxLength: 100 }
+                team_id: { type: integer, format: int64, nullable: true }
+      responses:
+        "201":
+          description: Created, with the default workflow
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /projects/{key}:
+    get:
+      summary: Get a project
+      parameters: [{ $ref: "#/components/parameters/ProjectKey" }]
+      responses:
+        "200":
+          description: The project
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /projects/{key}/workflow:
+    get:
+      summary: The project's statuses in order
+      parameters: [{ $ref: "#/components/parameters/ProjectKey" }]
+      responses:
+        "200":
+          description: Statuses
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  statuses:
+                    type: array
+                    items: { $ref: "#/components/schemas/Status" }
+  /projects/{key}/members:
+    get:
+      summary: Project members with explicit roles
+      parameters: [{ $ref: "#/components/parameters/ProjectKey" }]
+      responses:
+        "200":
+          description: Members
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Member" }
+  /projects/{key}/members/{userID}:
+    put:
+      summary: Add a member or change their role (project_admin). A project keeps at least one project_admin.
+      parameters:
+        - { $ref: "#/components/parameters/ProjectKey" }
+        - { $ref: "#/components/parameters/UserID" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: { $ref: "#/components/schemas/ProjectRole" }
+      responses:
+        "204": { description: Saved }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+    delete:
+      summary: Remove a member; they become a viewer (project_admin)
+      parameters:
+        - { $ref: "#/components/parameters/ProjectKey" }
+        - { $ref: "#/components/parameters/UserID" }
+      responses:
+        "204": { description: Removed }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /projects/{key}/tickets:
+    get:
+      summary: List tickets, newest first, with cursor pagination
+      parameters:
+        - { $ref: "#/components/parameters/ProjectKey" }
+        - { name: status_id, in: query, schema: { type: integer, format: int64 } }
+        - { name: assignee_id, in: query, schema: { type: integer, format: int64 } }
+        - { name: type, in: query, schema: { $ref: "#/components/schemas/TicketType" } }
+        - { name: label, in: query, schema: { type: string } }
+        - { name: q, in: query, description: Case-insensitive match on title or description, schema: { type: string } }
+        - { name: after, in: query, description: Cursor from next_cursor, schema: { type: integer, format: int64 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        "200":
+          description: A page of tickets
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Ticket" }
+                  next_cursor: { type: integer, format: int64, nullable: true }
+        "400": { $ref: "#/components/responses/Problem" }
+    post:
+      summary: Create a ticket (contributor)
+      parameters: [{ $ref: "#/components/parameters/ProjectKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title: { type: string, maxLength: 255 }
+                description: { type: string, maxLength: 20000 }
+                type: { $ref: "#/components/schemas/TicketType" }
+                priority: { $ref: "#/components/schemas/Priority" }
+                status_id: { type: integer, format: int64, description: Defaults to the workflow's first status }
+                assignee_id: { type: integer, format: int64, nullable: true }
+                parent_key: { type: string, nullable: true, example: GSD-1 }
+                points: { type: integer, minimum: 0, maximum: 1000, nullable: true }
+                labels: { type: array, items: { type: string }, maxItems: 20 }
+      responses:
+        "201":
+          description: Created
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ticket" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+
+  /tickets/{ticketKey}:
+    get:
+      summary: Get a ticket
+      parameters: [{ $ref: "#/components/parameters/TicketKey" }]
+      responses:
+        "200":
+          description: The ticket
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ticket" }
+        "404": { $ref: "#/components/responses/Problem" }
+    patch:
+      summary: Edit a ticket (contributor). Absent fields are unchanged; null clears assignee_id, parent_key, points, description, labels.
+      parameters:
+        - { $ref: "#/components/parameters/TicketKey" }
+        - name: If-Match
+          in: header
+          description: ETag from a previous read; the edit is refused with 412 if the ticket changed since.
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string, maxLength: 255 }
+                description: { type: string, nullable: true }
+                type: { $ref: "#/components/schemas/TicketType" }
+                priority: { $ref: "#/components/schemas/Priority" }
+                assignee_id: { type: integer, format: int64, nullable: true }
+                parent_key: { type: string, nullable: true }
+                points: { type: integer, minimum: 0, maximum: 1000, nullable: true }
+                labels: { type: array, items: { type: string }, nullable: true }
+      responses:
+        "200":
+          description: Updated
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ticket" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "412": { $ref: "#/components/responses/Problem" }
+    delete:
+      summary: Delete a ticket with its comments and history (maintainer)
+      parameters: [{ $ref: "#/components/parameters/TicketKey" }]
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /tickets/{ticketKey}/transition:
+    post:
+      summary: Move a ticket to another status of its workflow (contributor). Any status is allowed in Phase 1.
+      parameters: [{ $ref: "#/components/parameters/TicketKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status_id]
+              properties:
+                status_id: { type: integer, format: int64 }
+      responses:
+        "200":
+          description: The updated ticket
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ticket" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+  /tickets/{ticketKey}/comments:
+    get:
+      summary: Comments, oldest first
+      parameters: [{ $ref: "#/components/parameters/TicketKey" }]
+      responses:
+        "200":
+          description: Comments
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Comment" }
+    post:
+      summary: Add a comment (contributor)
+      parameters: [{ $ref: "#/components/parameters/TicketKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: { type: string, maxLength: 20000 }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Comment" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+  /tickets/{ticketKey}/history:
+    get:
+      summary: The ticket's append-only history, oldest first
+      parameters: [{ $ref: "#/components/parameters/TicketKey" }]
+      responses:
+        "200":
+          description: Events
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Event" }
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: gsd_session
+  headers:
+    ETag:
+      description: Opaque version of the ticket; send it back as If-Match on PATCH.
+      schema: { type: string }
+  parameters:
+    TeamID: { name: teamID, in: path, required: true, schema: { type: integer, format: int64 } }
+    UserID: { name: userID, in: path, required: true, schema: { type: integer, format: int64 } }
+    ProjectKey: { name: key, in: path, required: true, schema: { type: string, example: GSD } }
+    TicketKey: { name: ticketKey, in: path, required: true, schema: { type: string, example: GSD-42 } }
+  responses:
+    Problem:
+      description: Error (RFC 7807)
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+  schemas:
+    Problem:
+      type: object
+      properties:
+        type: { type: string, example: "about:blank" }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+    TicketType: { type: string, enum: [epic, story, task, bug, sub-task] }
+    Priority: { type: string, enum: [lowest, low, medium, high, highest] }
+    ProjectRole: { type: string, enum: [contributor, maintainer, project_admin] }
+    StatusCategory: { type: string, enum: [todo, in_progress, done] }
+    UserRef:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+    User:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        email: { type: string }
+        name: { type: string }
+        role: { type: string, enum: [admin, member] }
+        created_at: { type: string, format: date-time }
+    UserList:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/User" }
+    Team:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        members:
+          type: array
+          items: { $ref: "#/components/schemas/UserRef" }
+        created_at: { type: string, format: date-time }
+    Project:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        key: { type: string }
+        name: { type: string }
+        team_id: { type: integer, format: int64, nullable: true }
+        created_at: { type: string, format: date-time }
+        your_role:
+          type: string
+          description: The caller's access. "viewer" means read-only; "admin" is an org admin.
+          enum: [viewer, contributor, maintainer, project_admin, admin]
+    Member:
+      type: object
+      properties:
+        user: { $ref: "#/components/schemas/UserRef" }
+        email: { type: string }
+        role: { $ref: "#/components/schemas/ProjectRole" }
+    Status:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        category: { $ref: "#/components/schemas/StatusCategory" }
+        position: { type: integer }
+    StatusRef:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        category: { $ref: "#/components/schemas/StatusCategory" }
+    Ticket:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        key: { type: string, example: GSD-42 }
+        project_key: { type: string }
+        number: { type: integer, format: int64 }
+        type: { $ref: "#/components/schemas/TicketType" }
+        title: { type: string }
+        description: { type: string }
+        priority: { $ref: "#/components/schemas/Priority" }
+        status: { $ref: "#/components/schemas/StatusRef" }
+        assignee: { allOf: [{ $ref: "#/components/schemas/UserRef" }], nullable: true }
+        reporter: { $ref: "#/components/schemas/UserRef" }
+        parent_key: { type: string, nullable: true }
+        points: { type: integer, nullable: true }
+        labels: { type: array, items: { type: string } }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        resolved_at: { type: string, format: date-time, nullable: true }
+    Comment:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        author: { $ref: "#/components/schemas/UserRef" }
+        body: { type: string }
+        created_at: { type: string, format: date-time }
+    Event:
+      type: object
+      description: |
+        One history entry. For field_changed, field names the field and
+        old_value/new_value hold text (assignee values are user ids; description
+        values are omitted). For status_changed, from_status is absent for a
+        ticket's initial status.
+      properties:
+        id: { type: integer, format: int64 }
+        actor: { $ref: "#/components/schemas/UserRef" }
+        type: { type: string, enum: [created, field_changed, status_changed, comment_added] }
+        field: { type: string }
+        old_value: { type: string }
+        new_value: { type: string }
+        from_status: { $ref: "#/components/schemas/StatusRef" }
+        to_status: { $ref: "#/components/schemas/StatusRef" }
+        at: { type: string, format: date-time }

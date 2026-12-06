@@ -32,7 +32,7 @@ A modular monolith in Go: one deployable binary serving a REST API and the web U
 |---------|--------|-----------|
 | Language | Go | Project is `go-gsd`; single binary, strong concurrency |
 | Router | `net/http` + `chi` | Stdlib-compatible, minimal |
-| DB access | `pgx` + `sqlc` | Type-safe SQL, no ORM magic; metrics need hand-written SQL |
+| DB access | `pgx` with hand-written SQL | No ORM magic; metrics need hand-written SQL. `sqlc` can be adopted later if the query count warrants a generator |
 | Migrations | `goose` (or `golang-migrate`) | Versioned SQL migrations |
 | Frontend | React + TypeScript + Vite (decided), `dnd-kit` for drag/drop, Recharts for charts | Rich board interactions; embedded into binary via `go:embed` |
 | Auth | Session cookie (HttpOnly) for UI, personal access tokens for API | Simple, secure |
@@ -55,7 +55,9 @@ internal/
   metrics/          velocity, burndown, cycle/lead time, CFD
   integration/      github, slack, webhooks
   httpapi/          handlers, middleware, DTOs
-  store/            sqlc queries, migrations
+  store/            SQL queries, migrations
+  domain/           types and validation shared by store and httpapi (no I/O)
+  seed/             demo dataset for `gsd seed`
 web/                frontend source (built assets embedded)
 docs/
 ```
@@ -83,7 +85,8 @@ ticket_labels(ticket_id, label)
 ticket_links(from_id, to_id, kind)
 comments(id, ticket_id, author_id, body, created_at)
 
-ticket_events(id, ticket_id, actor_id, type, field, old_value, new_value, at)
+ticket_events(id, ticket_id, actor_id, type, field, old_value, new_value,
+              from_status_id, to_status_id, at)
               -- append-only; includes status transitions
 
 boards(id, project_id, name, type ENUM(scrum,kanban), filter)
@@ -106,6 +109,9 @@ Key points:
 - **`ticket_events` is the source of truth for metrics.** Every status change writes a row in the same transaction as the ticket update. Cycle time, lead time, time-in-status, and CFD are all derived from it.
 - **Rank** uses a lexorank-style string (or fractional index) so reordering touches one row.
 - **Ticket IDs**: `projects.next_ticket_num` incremented in the creating transaction (row lock) for gap-free `KEY-N`.
+- **History details (implemented in Phase 1).** Creating a ticket writes a `created` event and a `status_changed` event with `from_status_id` NULL, so time-in-status and flow metrics see a ticket's whole life. Status changes carry `from_status_id`/`to_status_id`; field changes carry text old/new values (assignee values are user ids; description changes record the event but not the text). Re-saving a ticket with no real change writes nothing. Deleting a ticket deletes its history by cascade.
+- **Sessions and users.** `users(id, org_id, email, name, password_hash, role)` with a unique `(org_id, lower(email))`; `sessions(token_hash, user_id, expires_at)` holds only token hashes. `teams` and `team_members` are org-scoped; `project_members` holds explicit project roles.
+- **Optimistic concurrency.** Ticket reads return an `ETag` derived from `updated_at` (microseconds); `PATCH` honors `If-Match` and answers 412 on a mismatch.
 - **`org_id` everywhere**: every top-level table (users, teams, projects, workflows, boards, integrations, components, milestones, and so on) carries `org_id NOT NULL`. MVP runs a single seeded org, but all repository queries take the org from the request context, and child tables are scoped through their parent's `org_id` (composite foreign keys where cheap). This keeps a later multi-tenant path open without a data migration.
 - **Meta/Jira additions** (see 05-research.md):
   ```
@@ -179,10 +185,10 @@ Conventions: JSON, cursor pagination, RFC 7807 problem responses, optimistic con
 
 ## 9. Security
 
-- RBAC checked in service layer, not just handlers. Reads are open to all authenticated users; every mutation requires the matching project role (contributor < maintainer < project_admin) or org admin.
-- CSRF protection for cookie sessions; SameSite=Lax; rate limiting on login.
+- RBAC: reads are open to all authenticated users; every mutation requires the matching project role (contributor < maintainer < project_admin) or org admin. The rules live in one place (`auth.Allowed`) and every mutating handler calls `Server.authorize` before touching data; integration tests assert the denial for each role on each mutating route. (A separate service layer was not introduced in Phase 1; revisit if non-HTTP entry points such as the intake API or webhooks need the same checks.)
+- Sessions: random 256-bit token in an HttpOnly, SameSite=Lax cookie (`Secure` via `GSD_COOKIE_SECURE`); only the SHA-256 of the token is stored; 7-day expiry. CSRF: SameSite=Lax plus rejection of state-changing requests whose `Origin` names another host. Passwords: argon2id (19 MiB, 2 iterations). Login errors are identical for unknown email and wrong password, with equalized timing. The Origin check compares against the request `Host`, so a reverse proxy must pass the original `Host` header through. Login rate limiting is planned for Phase 6.
 - Secrets (integration tokens) encrypted at rest with an app key from env.
-- All SQL parameterized (sqlc); markdown sanitized on render.
+- All SQL parameterized (including dynamic filters, which only vary the `WHERE` structure, never splice values); markdown, when rendered, is sanitized.
 
 ## 10. Deployment
 

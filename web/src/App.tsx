@@ -1,34 +1,41 @@
-import { useEffect, useState } from "react";
+import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router-dom";
+import { AuthProvider, useAuth } from "./auth";
+import { Login } from "./pages/Login";
+import { ProjectPage } from "./pages/ProjectPage";
+import { ProjectSettings } from "./pages/ProjectSettings";
+import { Projects } from "./pages/Projects";
+import { TicketPage } from "./pages/TicketPage";
 
-type Status = { version: string; ready: boolean } | "loading" | "error";
+function Shell() {
+  const { user, loading, logout } = useAuth();
+  if (loading) return <main><p className="muted">Loading...</p></main>;
+  if (!user) return <Login />;
 
-async function fetchStatus(): Promise<Status> {
-  const [version, ready] = await Promise.all([
-    fetch("/api/v1/version").then((r) => r.json() as Promise<{ version: string }>),
-    fetch("/readyz").then((r) => r.ok),
-  ]);
-  return { version: version.version, ready };
+  return (
+    <>
+      <header className="topbar">
+        <Link to="/" className="brand">go-gsd</Link>
+        <span className="spacer" />
+        <span>{user.name}{user.role === "admin" && <span className="label">admin</span>}</span>
+        <button className="secondary" onClick={() => void logout()}>Sign out</button>
+      </header>
+      <Routes>
+        <Route path="/" element={<Projects />} />
+        <Route path="/p/:key" element={<ProjectPage />} />
+        <Route path="/p/:key/settings" element={<ProjectSettings />} />
+        <Route path="/t/:key" element={<TicketPage />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </>
+  );
 }
 
 export function App() {
-  const [status, setStatus] = useState<Status>("loading");
-
-  useEffect(() => {
-    fetchStatus().then(setStatus, () => setStatus("error"));
-  }, []);
-
   return (
-    <main style={{ fontFamily: "system-ui, sans-serif", maxWidth: 640, margin: "4rem auto" }}>
-      <h1>go-gsd</h1>
-      <p>Get shit done. Phase 0 scaffold: no features yet.</p>
-      {status === "loading" && <p>Checking server...</p>}
-      {status === "error" && <p role="alert">Cannot reach the server.</p>}
-      {typeof status === "object" && (
-        <ul>
-          <li>Version: {status.version}</li>
-          <li>Database: {status.ready ? "ready" : "unavailable"}</li>
-        </ul>
-      )}
-    </main>
+    <BrowserRouter>
+      <AuthProvider>
+        <Shell />
+      </AuthProvider>
+    </BrowserRouter>
   );
 }

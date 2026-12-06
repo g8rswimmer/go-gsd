@@ -1,0 +1,370 @@
+import { useState, type FormEvent } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import {
+  PRIORITIES,
+  TICKET_TYPES,
+  api,
+  canDelete,
+  canEdit,
+  type Comment,
+  type HistoryEvent,
+  type Project,
+  type Status,
+  type Ticket,
+  type User,
+} from "../api";
+import { useAuth } from "../auth";
+import { Avatar, ErrorNote, Field, Person, PriorityMark, StatusBadge, Tabs, errorMessage, fmtTime, useLoad } from "../ui";
+
+const projectKeyOf = (ticketKey: string) => ticketKey.slice(0, ticketKey.lastIndexOf("-"));
+
+export function TicketPage() {
+  const { key = "" } = useParams();
+  const projectKey = projectKeyOf(key);
+  const ticket = useLoad(() => api.ticket(key), [key]);
+  const project = useLoad(() => api.project(projectKey), [projectKey]);
+  const workflow = useLoad(() => api.workflow(projectKey), [projectKey]);
+  const users = useLoad(() => api.users(), []);
+  const comments = useLoad(() => api.comments(key), [key]);
+  const history = useLoad(() => api.history(key), [key]);
+
+  const refresh = () => {
+    ticket.reload();
+    comments.reload();
+    history.reload();
+  };
+
+  if (ticket.error) {
+    return (
+      <main>
+        <ErrorNote error={ticket.error} />
+        <Link to={`/p/${projectKey}`}>Back to {projectKey}</Link>
+      </main>
+    );
+  }
+  if (!ticket.data || !project.data || !workflow.data || !users.data) {
+    return <main><p className="muted">Loading...</p></main>;
+  }
+
+  return (
+    <main className="wide">
+      <TicketView
+        key={key}
+        ticket={ticket.data.data}
+        etag={ticket.data.etag}
+        project={project.data}
+        statuses={workflow.data}
+        users={users.data}
+        comments={comments.data ?? []}
+        commentsError={comments.error}
+        history={history.data ?? []}
+        historyError={history.error}
+        onChange={refresh}
+      />
+    </main>
+  );
+}
+
+function describe(ev: HistoryEvent, users: User[]): string {
+  const userName = (id?: string) => (id ? (users.find((u) => String(u.id) === id)?.name ?? `user ${id}`) : "nobody");
+  switch (ev.type) {
+    case "created":
+      return "created the ticket";
+    case "comment_added":
+      return "added a comment";
+    case "status_changed":
+      return ev.from_status ? `moved it from ${ev.from_status.name} to ${ev.to_status?.name}` : `set the stage to ${ev.to_status?.name}`;
+    case "field_changed": {
+      if (ev.field === "description") return "updated the description";
+      if (ev.field === "assignee") return `changed the assignee from ${userName(ev.old_value)} to ${userName(ev.new_value)}`;
+      return `changed ${ev.field} from ${ev.old_value || "none"} to ${ev.new_value || "none"}`;
+    }
+  }
+}
+
+function TicketView(props: {
+  ticket: Ticket;
+  etag: string | null;
+  project: Project;
+  statuses: Status[];
+  users: User[];
+  comments: Comment[];
+  commentsError: string | null;
+  history: HistoryEvent[];
+  historyError: string | null;
+  onChange: () => void;
+}) {
+  const { ticket: t, project, statuses, users } = props;
+  const { user: me } = useAuth();
+  const navigate = useNavigate();
+  const [editing, setEditing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const editable = canEdit(project);
+
+  async function run(action: () => Promise<unknown>) {
+    setError(null);
+    try {
+      await action();
+      props.onChange();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  async function remove() {
+    if (!window.confirm(`Delete ${t.key}? Its comments and history are deleted too.`)) return;
+    setError(null);
+    try {
+      await api.deleteTicket(t.key);
+      navigate(`/p/${t.project_key}`);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  const commentsPanel = (
+    <>
+      <ErrorNote error={props.commentsError} />
+      {props.comments.length === 0 && <p className="muted">No comments yet.</p>}
+      <ul className="plain comments">
+        {props.comments.map((c) => (
+          <li key={c.id} className="comment">
+            <Avatar user={c.author} />
+            <div>
+              <p className="meta"><strong>{c.author.name}</strong> · {fmtTime(c.created_at)}</p>
+              <p className="prose">{c.body}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {editable && <AddComment ticketKey={t.key} onAdded={props.onChange} />}
+    </>
+  );
+
+  const historyPanel = (
+    <>
+      <ErrorNote error={props.historyError} />
+      <ol className="plain history">
+        {props.history.map((ev) => (
+          <li key={ev.id}>
+            <Avatar user={ev.actor} small />
+            <span>
+              <strong>{ev.actor.name}</strong> {describe(ev, users)} <span className="meta">· {fmtTime(ev.at)}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+    </>
+  );
+
+  return (
+    <>
+      <p className="crumbs">
+        <Link to="/">Projects</Link> / <Link to={`/p/${t.project_key}`}>{t.project_key}</Link> / {t.key}
+      </p>
+      <h1>{t.title}</h1>
+      <div className="toolbar" role="toolbar" aria-label="Ticket actions">
+        <span className="muted key">{t.key}</span>
+        {editable && !editing && (
+          <button className="secondary" onClick={() => setEditing(true)}>Edit</button>
+        )}
+        {canDelete(project) && <button className="danger" onClick={remove}>Delete</button>}
+      </div>
+      <ErrorNote error={error} />
+
+      <div className="ticket-layout">
+        <div className="ticket-main">
+          {editing ? (
+            <EditForm
+              ticket={t}
+              etag={props.etag}
+              users={users}
+              onCancel={() => setEditing(false)}
+              onSaved={() => {
+                setEditing(false);
+                props.onChange();
+              }}
+            />
+          ) : (
+            <section className="card" aria-labelledby="description-heading">
+              <h2 id="description-heading" className="section-title">Description</h2>
+              {t.description ? <p className="prose">{t.description}</p> : <p className="muted">No description.</p>}
+            </section>
+          )}
+
+          <section aria-labelledby="activity-heading">
+            <h2 id="activity-heading" className="section-title">Activity</h2>
+            <Tabs
+              label="Activity"
+              tabs={[
+                { id: "comments", label: `Comments (${props.comments.length})`, panel: commentsPanel },
+                { id: "history", label: `History (${props.history.length})`, panel: historyPanel },
+              ]}
+            />
+          </section>
+        </div>
+
+        <aside className="ticket-side" aria-label="Ticket information">
+          {editable ? (
+            <select
+              aria-label="Status"
+              className={`status-select cat-${t.status.category}`}
+              value={t.status.id}
+              onChange={(e) => run(() => api.transition(t.key, Number(e.target.value)))}
+            >
+              {statuses.map((s) => (<option key={s.id} value={s.id}>{s.name}</option>))}
+            </select>
+          ) : (
+            <StatusBadge status={t.status} />
+          )}
+
+          <details className="panel" open>
+            <summary>Details</summary>
+            <dl className="details">
+              <dt>Assignee</dt>
+              <dd>
+                {t.assignee ? <Person user={t.assignee} /> : <span className="muted">Unassigned</span>}
+                {editable && me && t.assignee?.id !== me.id && (
+                  <button className="link" onClick={() => run(() => api.updateTicket(t.key, { assignee_id: me.id }, props.etag))}>
+                    Assign to me
+                  </button>
+                )}
+              </dd>
+              <dt>Reporter</dt><dd><Person user={t.reporter} /></dd>
+              <dt>Type</dt><dd>{t.type}</dd>
+              <dt>Priority</dt><dd><PriorityMark priority={t.priority} /> {t.priority}</dd>
+              <dt>Story points</dt><dd>{t.points ?? <span className="muted">Not estimated</span>}</dd>
+              <dt>Parent</dt><dd>{t.parent_key ? <Link to={`/t/${t.parent_key}`}>{t.parent_key}</Link> : <span className="muted">None</span>}</dd>
+              <dt>Labels</dt>
+              <dd>{t.labels.length ? t.labels.map((l) => <span key={l} className="label first">{l}</span>) : <span className="muted">None</span>}</dd>
+            </dl>
+          </details>
+
+          <details className="panel" open>
+            <summary>Dates</summary>
+            <dl className="details">
+              <dt>Created</dt><dd>{fmtTime(t.created_at)}</dd>
+              <dt>Updated</dt><dd>{fmtTime(t.updated_at)}</dd>
+              {t.resolved_at && (<><dt>Resolved</dt><dd>{fmtTime(t.resolved_at)}</dd></>)}
+            </dl>
+          </details>
+        </aside>
+      </div>
+    </>
+  );
+}
+
+function EditForm(props: {
+  ticket: Ticket;
+  etag: string | null;
+  users: User[];
+  onCancel: () => void;
+  onSaved: () => void;
+}) {
+  const { ticket: t, users } = props;
+  const [title, setTitle] = useState(t.title);
+  const [description, setDescription] = useState(t.description);
+  const [type, setType] = useState<string>(t.type);
+  const [priority, setPriority] = useState<string>(t.priority);
+  const [assignee, setAssignee] = useState(t.assignee ? String(t.assignee.id) : "");
+  const [points, setPoints] = useState(t.points == null ? "" : String(t.points));
+  const [labels, setLabels] = useState(t.labels.join(", "));
+  const [parent, setParent] = useState(t.parent_key ?? "");
+  const [error, setError] = useState<string | null>(null);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      await api.updateTicket(
+        t.key,
+        {
+          title,
+          description,
+          type,
+          priority,
+          assignee_id: assignee ? Number(assignee) : null,
+          points: points === "" ? null : Number(points),
+          labels: labels.split(",").map((l) => l.trim()).filter(Boolean),
+          parent_key: parent.trim() || null,
+        },
+        props.etag,
+      );
+      props.onSaved();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  return (
+    <form onSubmit={save} className="card stack">
+      <Field label="Title">
+        <input required maxLength={255} value={title} onChange={(e) => setTitle(e.target.value)} />
+      </Field>
+      <Field label="Description">
+        <textarea rows={6} value={description} onChange={(e) => setDescription(e.target.value)} />
+      </Field>
+      <div className="row">
+        <Field label="Type">
+          <select value={type} onChange={(e) => setType(e.target.value)}>
+            {TICKET_TYPES.map((x) => (<option key={x}>{x}</option>))}
+          </select>
+        </Field>
+        <Field label="Priority">
+          <select value={priority} onChange={(e) => setPriority(e.target.value)}>
+            {PRIORITIES.map((x) => (<option key={x}>{x}</option>))}
+          </select>
+        </Field>
+        <Field label="Assignee">
+          <select value={assignee} onChange={(e) => setAssignee(e.target.value)}>
+            <option value="">Unassigned</option>
+            {users.map((u) => (<option key={u.id} value={u.id}>{u.name}</option>))}
+          </select>
+        </Field>
+        <Field label="Story points">
+          <input type="number" min={0} max={1000} value={points} onChange={(e) => setPoints(e.target.value)} />
+        </Field>
+      </div>
+      <div className="row">
+        <Field label="Labels (comma separated)">
+          <input value={labels} onChange={(e) => setLabels(e.target.value)} />
+        </Field>
+        <Field label="Parent">
+          <input value={parent} onChange={(e) => setParent(e.target.value)} />
+        </Field>
+      </div>
+      <ErrorNote error={error} />
+      <div className="row">
+        <button type="submit">Save</button>
+        <button type="button" className="secondary" onClick={props.onCancel}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
+function AddComment({ ticketKey, onAdded }: { ticketKey: string; onAdded: () => void }) {
+  const [body, setBody] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      await api.addComment(ticketKey, body);
+      setBody("");
+      onAdded();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="stack composer">
+      <Field label="Add a comment">
+        <textarea rows={3} required value={body} onChange={(e) => setBody(e.target.value)} />
+      </Field>
+      <ErrorNote error={error} />
+      <button type="submit">Comment</button>
+    </form>
+  );
+}
