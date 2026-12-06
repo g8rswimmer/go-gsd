@@ -97,7 +97,7 @@ Priority: **P0** = MVP must, **P1** = MVP should, **P2** = post-MVP.
 
 ### 4.7b Meta-inspired additions (see [05-research.md](05-research.md))
 - FR-42 (P1, **cut first**) Ticket intake API: create tickets programmatically, with a dedupe key to group or skip duplicates.
-- FR-43 (P1) Component/ownership catalog: components map to owning teams; tickets with a component auto-assign to the owning team.
+- FR-43 (P1) Component/ownership catalog: components map to owning teams; tickets with a component auto-assign to the owning team. *Implemented as: a ticket's team is the owning team of its component, always current (see 02-architecture.md, section 5).*
 - FR-44 (P0) Due dates on tickets; overdue indicator on cards and lists.
 - FR-45 (P2) Milestones ("waves"): a batch of tickets sharing one deadline, with completion tracking.
 - FR-46 (P1) Reminders and escalation for due and overdue tickets, throttled per user to avoid notification fatigue.

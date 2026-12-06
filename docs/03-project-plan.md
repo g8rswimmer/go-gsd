@@ -41,7 +41,7 @@ Gate steps: build tagged and image published, fresh `compose up` plus seed verif
 - Global transitions, reopen handling (FR-52, 53), due dates (FR-44), components and ownership (FR-43), templates/checklists (FR-48)
 - Saved form-based filters (FR-60), Kanban backlog (FR-61)
 - **Exit:** a Kanban team can run on the board; WIP breaches are visible
-- **Demo artifact:** `demo-phase-2` build; seed adds a Kanban board with a column over its WIP limit and tickets with due dates; script covers drag/drop, WIP warning, custom workflow edit, filters, and time-in-status
+- **Demo artifact:** `demo-phase-2` build; seed adds a Kanban board with a column over its WIP limit and tickets with due dates; script covers drag/drop, WIP warning, custom workflow edit, filters, and time-in-status; see `docs/demos/phase-2.md`
 
 ## Phase 3 - Scrum (2 weeks)
 - Backlog with ranking (FR-21)

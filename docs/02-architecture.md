@@ -89,9 +89,9 @@ ticket_events(id, ticket_id, actor_id, type, field, old_value, new_value,
               from_status_id, to_status_id, at)
               -- append-only; includes status transitions
 
-boards(id, project_id, name, type ENUM(scrum,kanban), filter)
-board_columns(id, board_id, name, position, wip_limit NULL)
-column_statuses(column_id, status_id)
+boards(id, org_id, project_id, name, type ENUM(scrum,kanban))   -- Phase 2: kanban only
+board_columns(id, board_id, name, position, wip_limit NULL)     -- wip_limit is advisory
+column_statuses(board_id, column_id, status_id)                 -- UNIQUE(board_id, status_id)
 
 sprints(id, board_id, name, goal, state ENUM(planned,active,closed),
         starts_at, ends_at, completed_at)
@@ -124,6 +124,7 @@ Key points:
   auto_close_rules(id, org_id, project_id, trigger, action)
   boards += cycle_time_status_ids  statuses += is_global_target BOOL
   ```
+- **Phase 2 tables (implemented).** `transitions`; `statuses.is_global_target`; `boards`/`board_columns`/`column_statuses`; `components(id, org_id, project_id, name, owner_team_id)`; `ticket_templates(project_id, type, body, checklist jsonb)`; `ticket_checklist_items(ticket_id, position, text, done)`; `saved_filters(id, org_id, project_id, owner_id, name, shared, params jsonb)`; `tickets.due_date` (a date, not an instant) and `tickets.component_id`. Saved filters hold the same query parameters the ticket list accepts, validated against a whitelist, and each is personal or shared with the project. The `boards += cycle_time_status_ids` and `tickets += dedupe_key, template_id, milestone_id` additions above are not built yet (they belong to later phases or are post-MVP). Templates are copied onto tickets, so no `template_id` is stored.
 - **Deferrals** are `ticket_events` of type `deferred` (due date moved later, removed from sprint or milestone), so deferral rates need no extra table.
 - **Filters** are structured JSON from the filter form, translated to a parameterized SQL `WHERE` (never string-concatenated). A query language can be layered on later by parsing into the same structure.
 - **Scope changes**: adding/removing a ticket or editing points while its sprint is `active` writes a `scope_changed` event (with points delta); the sprint header and burnup/Sprint Report read from these events and from `sprint_tickets_snapshot`.
@@ -131,9 +132,23 @@ Key points:
 
 ## 5. Workflow engine
 
-- Transition validity: `transitions` table; the service rejects illegal moves (HTTP 409).
-- Moving into a status whose category is `in_progress` for the first time sets the cycle-time start; entering a `done` category sets `resolved_at`. Reopening clears `resolved_at`.
-- A Kanban column may group several statuses; dropping a card onto a column resolves to that column's primary (first) status.
+**Statuses and transitions (Phase 2).** `statuses` carries `is_global_target`; `transitions(workflow_id, from_status_id, to_status_id)` holds explicit one-way moves. A move from A to B is allowed when `A = B`, or B is a global target, or a transition `A -> B` exists (`domain.Workflow.Allows`, mirrored in the web client so the UI can grey out impossible drops). The store re-checks inside the transaction that moves the ticket and answers refused moves with HTTP 409 naming both statuses; refused moves write no history. Creating a ticket directly in a status is not a transition and is always allowed.
+
+New projects start flexible (every status is a global target). Upgraded Phase 1 projects keep their old any-to-any behavior (migration 00005 marks every existing status global); maintainers tighten it from the workflow editor.
+
+**Editing rules.** Status names are unique per workflow ignoring case. A workflow keeps at least one status and at least one `done`-category status. A status can only be deleted when no ticket is in it; deleting one removes board columns left with no status and renumbers positions. Changing a status into or out of the `done` category sets or clears `resolved_at` on the tickets currently in it (this is not recorded as a ticket event, because no ticket changed). Reordering needs the full id list; the first status is where new tickets start. All workflow edits take a row lock on the project's workflow so concurrent edits serialize.
+
+**Resolution.** Entering a `done`-category status sets `resolved_at`; leaving it (reopen) clears it. The first entry into an `in_progress`-category status marks the start of cycle time (computed in Phase 4 from `ticket_events`).
+
+**Boards.** A board maps statuses to columns; a column may group several statuses, and a status is on at most one column per board. Dropping a card on a column moves it to the first status in that column the workflow allows from the card's current status (the client picks; the server enforces). Statuses on no column form the board's **backlog** (FR-61): `GET /boards/{id}/backlog` lists them, and a default board leaves the first (backlog) status off its columns. WIP limits are advisory: the board view reports `wip_count` (every ticket in the column's statuses, ignoring filters, so the warning does not change as people filter) and `wip_exceeded`; no move is ever blocked.
+
+**Board view limits.** Each column returns at most 100 cards (ordered by priority, then most recently updated) and reports the full `total`; columns of `done`-category statuses show only tickets resolved in the last 14 days. Counting and ordering happen in one window-function query.
+
+**Components and teams.** A component belongs to a project and may name an owning team. A ticket's team is *derived* from its component's current owner rather than copied, so reassigning a component moves its tickets with it and nothing goes stale. (FR-43 says tickets "auto-assign to the owning team"; tickets still have a single person as assignee, and the team is shown and filterable alongside it.)
+
+**Templates and checklists.** One template per ticket type per project (a description and a list of steps). When a ticket is created without a description, the template body fills it in; when `checklist` is omitted, the template's steps become the ticket's checklist (an explicit list, even an empty one, wins). Templates are copied, never linked: editing or deleting a template does not change existing tickets. Checklist changes are recorded as `field_changed` events (`field = checklist`) but do not touch `updated_at`, so ticking a step never makes someone else's open edit form stale.
+
+**Time in status.** `status_since` is the time of the ticket's latest `status_changed` event (or its creation), computed in the ticket query, so editing other fields never resets it.
 
 ## 6. Metrics design
 
@@ -159,21 +174,35 @@ Sprint start/close snapshot rows (`sprint_tickets_snapshot`) freeze committed vs
 
 ## 7. API (REST, `/api/v1`)
 
+The authoritative description is `api/openapi.yaml`; a test fails if it and the router disagree. Summary:
+
 ```
 POST   /auth/login | /auth/logout          GET /me
 GET/POST /users, /teams, /teams/{id}/members
-GET/POST /projects          GET/PATCH /projects/{key}
-GET/POST /projects/{key}/tickets
+GET/POST /projects          GET /projects/{key}
+GET/PUT/DELETE /projects/{key}/members/{userID}
+GET/POST /projects/{key}/tickets           (filters: status, assignee, type, label, q, component,
+                                            team, epic, due, resolved; cursor paging)
 GET/PATCH/DELETE /tickets/{key}-{n}
-POST   /tickets/{id}/transition            {to_status_id}
-GET/POST /tickets/{id}/comments            GET /tickets/{id}/history
-GET/PUT /projects/{key}/workflow
-GET/POST /boards     GET /boards/{id}      PATCH /boards/{id}/columns
+POST   /tickets/{key}-{n}/transition       {status_id}   (409 if the workflow forbids the move)
+GET/POST /tickets/{key}-{n}/comments       GET /tickets/{key}-{n}/history
+POST/PATCH/DELETE /tickets/{key}-{n}/checklist[/{itemID}]
+GET    /projects/{key}/workflow            statuses + transitions
+POST/PATCH/DELETE /projects/{key}/workflow/statuses[/{id}]
+PUT    /projects/{key}/workflow/order | /workflow/transitions
+GET/POST /projects/{key}/boards            GET/PATCH/DELETE /boards/{id}
+PUT    /boards/{id}/columns                GET /boards/{id}/view | /backlog
+GET/POST /projects/{key}/components        PATCH/DELETE /components/{id}
+GET    /projects/{key}/templates           PUT/DELETE /projects/{key}/templates/{type}
+GET/POST /projects/{key}/filters           DELETE /filters/{id}
+-- later phases
 POST   /boards/{id}/rank                   {ticket_id, before/after}
 GET/POST /boards/{id}/sprints              POST /sprints/{id}/start | /complete
 GET    /metrics/velocity|burndown|cycle-time|lead-time|cfd|time-in-status|throughput
-POST   /integrations/github/webhook        POST /integrations/slack/...
+POST   /integrations/github/webhook
 ```
+
+Permissions: reading is open to every signed-in user. Contributors write tickets, comments, checklists, and transitions; maintainers also delete tickets and configure the workflow, boards, components, and templates; project admins also manage membership. Saved filters are personal preferences, so anyone may keep their own; sharing one with the project needs contributor.
 
 Conventions: JSON, cursor pagination, RFC 7807 problem responses, optimistic concurrency via `updated_at`/ETag on ticket PATCH.
 
