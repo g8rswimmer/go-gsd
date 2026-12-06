@@ -34,13 +34,13 @@ There are no logins yet; authentication arrives in Phase 1.
 
 | Check | Requirement | Pass? |
 |-------|-------------|-------|
-| `compose up` from a clean checkout works | NFR-2 | |
-| Health and readiness endpoints behave as above | NFR-8 | |
-| Structured logging with request IDs | NFR-8 | |
-| Migrations apply on startup and are re-runnable | NFR-3 groundwork | |
-| `orgs` table exists and a default org is seeded | D7 (`org_id` from day one) | |
-| OpenAPI skeleton at `api/openapi.yaml` | NFR-5 | |
-| CI green: vet, lint, tests with Postgres, web build, demo smoke test | Plan: Phase 0 exit | |
+| `compose up` from a clean checkout works | NFR-2 | Y |
+| Health and readiness endpoints behave as above | NFR-8 | Y |
+| Structured logging with request IDs | NFR-8 | Y |
+| Migrations apply on startup and are re-runnable | NFR-3 groundwork | Y |
+| `orgs` table exists and a default org is seeded | D7 (`org_id` from day one) | Y |
+| OpenAPI skeleton at `api/openapi.yaml` | NFR-5 | Y |
+| CI green: vet, lint, tests with Postgres, web build, demo smoke test | Plan: Phase 0 exit | Y |
 
 ## Known limitations
 
