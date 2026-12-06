@@ -1,0 +1,20 @@
+# Local development: Postgres only. Run the server with `make run`.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: gsd
+      POSTGRES_PASSWORD: gsd
+      POSTGRES_DB: gsd
+    ports:
+      - "5432:5432"
+    volumes:
+      - dev-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gsd"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  dev-db:

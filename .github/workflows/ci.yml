@@ -1,0 +1,65 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: gsd
+          POSTGRES_PASSWORD: gsd
+          POSTGRES_DB: gsd
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U gsd" --health-interval 2s
+          --health-timeout 3s --health-retries 20
+    env:
+      GSD_TEST_DATABASE_URL: postgres://gsd:gsd@localhost:5432/gsd?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - uses: golangci/golangci-lint-action@v6
+        with:
+          version: v1.64.8
+      - run: go test -race -count=1 ./...
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+
+  # Phase gate: a fresh `compose up` of the demo stack must work (docs/03-project-plan.md).
+  demo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make demo
+      - run: make demo-seed
+      - name: Smoke test the demo
+        run: |
+          curl -fsS http://localhost:8080/healthz
+          curl -fsS http://localhost:8080/readyz
+          curl -fsS http://localhost:8080/api/v1/version
+          curl -fsS http://localhost:8080/ | grep -q "<title>go-gsd</title>"
+      - if: failure()
+        run: docker compose -f deploy/demo/compose.yml logs
+      - if: always()
+        run: make demo-down
