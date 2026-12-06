@@ -65,6 +65,8 @@ Defaults chosen where the requirements were silent. Reverse any you disagree wit
 | P20 | Due dates are calendar dates (no time or zone); "overdue" is evaluated against the viewer's local date for filters. | FR-44 |
 | P21 | The project home is the **Board**; the Phase 1 ticket table is now "All tickets". | UI |
 | P22 | `Settings` now has sections: Access, Workflow, Board, Components, Templates. | UI |
+| P23 | A ticket opened from the board, backlog, or list shows in a modal whose state lives in the URL (`?ticket=KEY`), so it can be linked to and Back closes it. Closing while editing asks first. "Open as a page" leads to `/t/KEY`. | UI |
+| P24 | Settings is its own page (`/p/KEY/settings/...`) outside the project's Board/Backlog/All tickets tabs, with a "Back to project" menu instead of tabs and no New ticket button. | UI |
 
 ## Open
 

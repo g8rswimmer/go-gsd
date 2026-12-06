@@ -1,6 +1,6 @@
 # Demo: Phase 2 - Workflow and Kanban
 
-Build tag: `demo-phase-2`. Delivers: a configurable workflow with enforced transitions, Kanban boards with drag and drop and advisory WIP limits, a Kanban backlog, time in stage, due dates with overdue flags, components with owning teams, ticket templates and checklists, richer filters, and saved filters. It builds on the Phase 1 demo (accounts, projects, tickets).
+Build tag: `demo-phase-2`. Delivers: a configurable workflow with enforced transitions, Kanban boards with drag and drop and advisory WIP limits, a Kanban backlog, tickets that open in a modal over the board, time in stage, due dates with overdue flags, components with owning teams, ticket templates and checklists, richer filters, and saved filters. It builds on the Phase 1 demo (accounts, projects, tickets).
 
 Requirements covered: FR-11, 14, 15, 16, 17, 18, 43, 44, 48, 52, 53, 60, 61, and FR-65 for the new configuration rights.
 
@@ -70,11 +70,23 @@ Use a private window per user, or sign out between steps.
 | 15 | Open the **Backlog** tab | GSD-8 and GSD-9, with a note naming the stages that are not on the board |
 | 16 | Open **All tickets** | A table with stage, time in stage, component, due badge, and points |
 
+### Opening a ticket
+
+| # | Step | Expected |
+|---|------|----------|
+| 16a | On the board, click anywhere on the **GSD-3** card (not by dragging) | The ticket opens in a **modal** over the board; the URL gains `?ticket=GSD-3` and the board stays visible behind it. The modal has an **Open as a page** link and an × |
+| 16b | In the modal, change the stage, click **Edit** and save a new title, tick a checklist step, add a comment | Everything works as on the full page (a viewer sees the same modal read-only). Close the modal: the card behind already shows the new title, stage, and checklist count |
+| 16c | Press **Escape**, click outside the modal, or click ×; open it again and press the browser's **Back** button | Each closes the modal and leaves you on the board; Back closes it too, Forward reopens it. Copy the URL with `?ticket=` into a new tab: it opens straight to the modal |
+| 16d | Open the modal, click **Edit**, type something, press Escape | You are asked whether to discard your changes; Cancel keeps the modal open |
+| 16e | Open **GSD-4** and click its parent, **GSD-3**, in the side panel | The modal switches to GSD-3; one close returns to the board |
+| 16f | Click **Open as a page** | The full-page ticket opens, with breadcrumbs and the same controls |
+| 16g | Do the same from the **Backlog** and **All tickets** tabs (click a key or a title). Tab to a board card's key and press Enter | Each opens the modal over the page you were on, keeping its filters. Dragging a card never opens the modal |
+
 ### The ticket page
 
 | # | Step | Expected |
 |---|------|----------|
-| 17 | Open GSD-7 | Side panel: stage dropdown with "In ... for N days", Component, Team (the component's owning team), and a Due badge. A **Checklist** card shows `1 of 3 done` with a progress bar |
+| 17 | Open GSD-7 (in the modal or as a page) | Side panel: stage dropdown with "In ... for N days", Component, Team (the component's owning team), and a Due badge. A **Checklist** card shows `1 of 3 done` with a progress bar |
 | 18 | Tick a step, add a step, remove a step | Progress updates. Open History: each change is listed ("updated the checklist (checked: ...)") |
 | 19 | Click **Edit**, change the due date and component, save | History records both; Team follows the new component |
 | 20 | Click **New ticket**, choose type **bug** | The description fills in from the bug template and the Checklist box lists its three steps. Edit the description, then change the type: your text is kept |
@@ -82,7 +94,7 @@ Use a private window per user, or sign out between steps.
 
 ### Settings (as a maintainer or admin)
 
-Sign in as `bob@demo.test` (or Alice) and open **Settings**. A side menu lists Access, Workflow, Board, Components, Templates.
+Sign in as `bob@demo.test` (or Alice) and click **Settings** in the project header. It is a page of its own: there are no Board/Backlog/All tickets tabs and no New ticket button. A **Back to project** menu on the left (Board, Backlog, All tickets) and the breadcrumb lead back; below it a **Settings** menu lists Access, Workflow, Board, Components, Templates.
 
 | # | Step | Expected |
 |---|------|----------|
@@ -121,6 +133,8 @@ curl -b jar -i -H 'Content-Type: application/json' -d '{"status_id": <WEB Done i
 
 | Check | Requirement | Pass? |
 |-------|-------------|-------|
+| Clicking a ticket on the board, backlog, or list opens it in a modal (URL carries `?ticket=`); editing and saving there updates the page behind it; Escape, ×, outside click, and Back all close it; unsaved edits ask before closing; 'Open as a page' goes to the full page; keyboard users can open it from a card's key link | FR-6 | |
+| Settings is a separate page with no project tabs and a 'Back to project' menu | FR-65 | |
 | The project opens on a Kanban board with one column per stage except Backlog, and a Backlog tab for the rest | FR-17, FR-61 | |
 | Dragging a card to another column moves the ticket, and the move is in its history | FR-17 | |
 | Cards can be moved and dropped with the keyboard, and moves are announced | NFR-6 | |
@@ -156,5 +170,5 @@ curl -b jar -i -H 'Content-Type: application/json' -d '{"status_id": <WEB Done i
 - **Due-date filters use the viewer's local date** (the page sends it); the server's own default is UTC.
 - **Descriptions and comments are still plain text**, and there are still no user or team screens in the UI (Phase 1 limitations).
 - **Existing demo data is not upgraded by the seed.** Run `make demo-down` first to see this phase's data.
-- **The UI has been exercised in headless Chrome during development** (the scripted pass covered about 75 checks across the board, drag and drop by pointer and keyboard, blocked drops, filters, the ticket page, the new-ticket modal, every Settings section, the viewer's read-only view, and 400px layouts), but there are no automated UI tests in the repo yet. Playwright end-to-end tests are planned; the steps above are the manual check.
+- **The UI has been exercised in headless Chrome during development** (two scripted passes covered about 135 checks: the board, drag and drop by pointer and keyboard, blocked drops, filters, the ticket page and ticket modal, the new-ticket modal, every Settings section, the viewer's read-only view, and 400px layouts), but there are no automated UI tests in the repo yet. Playwright end-to-end tests are planned; the steps above are the manual check.
 - The `demo-phase-2` tag and image are created at the gate, after the demo is run by someone other than the author.

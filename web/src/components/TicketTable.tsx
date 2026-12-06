@@ -1,5 +1,5 @@
-import { Link } from "react-router-dom";
 import type { Ticket } from "../api";
+import { TicketLink } from "../ticketLink";
 import { DueBadge, PriorityMark, StatusBadge, fmtDuration } from "../ui";
 
 export function TicketTable({ tickets }: { tickets: Ticket[] }) {
@@ -22,9 +22,9 @@ export function TicketTable({ tickets }: { tickets: Ticket[] }) {
         <tbody>
           {tickets.map((t) => (
             <tr key={t.id}>
-              <td><Link to={`/t/${t.key}`}>{t.key}</Link></td>
+              <td><TicketLink ticketKey={t.key}>{t.key}</TicketLink></td>
               <td>
-                {t.title}
+                <TicketLink ticketKey={t.key} className="plain-link">{t.title}</TicketLink>
                 {t.labels.map((l) => (
                   <span key={l} className="label">{l}</span>
                 ))}

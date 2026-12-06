@@ -33,14 +33,14 @@ function Shell() {
           <Route index element={<Board />} />
           <Route path="backlog" element={<Backlog />} />
           <Route path="tickets" element={<TicketList />} />
-          <Route path="settings" element={<SettingsLayout />}>
-            <Route index element={<Navigate to="access" replace />} />
-            <Route path="access" element={<AccessSection />} />
-            <Route path="workflow" element={<WorkflowSection />} />
-            <Route path="board" element={<BoardSection />} />
-            <Route path="components" element={<ComponentsSection />} />
-            <Route path="templates" element={<TemplatesSection />} />
-          </Route>
+        </Route>
+        <Route path="/p/:key/settings" element={<SettingsLayout />}>
+          <Route index element={<Navigate to="access" replace />} />
+          <Route path="access" element={<AccessSection />} />
+          <Route path="workflow" element={<WorkflowSection />} />
+          <Route path="board" element={<BoardSection />} />
+          <Route path="components" element={<ComponentsSection />} />
+          <Route path="templates" element={<TemplatesSection />} />
         </Route>
         <Route path="/t/:key" element={<TicketPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />

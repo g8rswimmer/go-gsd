@@ -16,56 +16,152 @@ import {
   type Workflow,
 } from "../api";
 import { useAuth } from "../auth";
-import { Avatar, DueBadge, ErrorNote, Field, Person, PriorityMark, StatusBadge, Tabs, errorMessage, fmtDuration, fmtTime, useLoad } from "../ui";
+import { TicketLink } from "../ticketLink";
+import { Avatar, DueBadge, ErrorNote, Field, Modal, Person, PriorityMark, StatusBadge, Tabs, errorMessage, fmtDuration, fmtTime, useLoad } from "../ui";
 
 const projectKeyOf = (ticketKey: string) => ticketKey.slice(0, ticketKey.lastIndexOf("-"));
+const projectKey = projectKeyOf;
 
+/** The full-page view of a ticket (/t/KEY). */
 export function TicketPage() {
   const { key = "" } = useParams();
   const projectKey = projectKeyOf(key);
-  const ticket = useLoad(() => api.ticket(key), [key]);
   const project = useLoad(() => api.project(projectKey), [projectKey]);
   const workflow = useLoad(() => api.workflow(projectKey), [projectKey]);
   const users = useLoad(() => api.users(), []);
   const components = useLoad(() => api.components(projectKey), [projectKey]);
-  const comments = useLoad(() => api.comments(key), [key]);
-  const history = useLoad(() => api.history(key), [key]);
+
+  const error = project.error ?? workflow.error ?? users.error ?? components.error;
+  if (error) {
+    return (
+      <main>
+        <ErrorNote error={error} />
+        <Link to={`/p/${projectKey}`}>Back to {projectKey}</Link>
+      </main>
+    );
+  }
+  if (!project.data || !workflow.data || !users.data || !components.data) {
+    return <main><p className="muted">Loading...</p></main>;
+  }
+  return (
+    <main className="wide">
+      <TicketDetail
+        key={key}
+        variant="page"
+        ticketKey={key}
+        project={project.data}
+        workflow={workflow.data}
+        users={users.data}
+        components={components.data}
+      />
+    </main>
+  );
+}
+
+/**
+ * A ticket with everything on it. As a page it fills the screen; as a modal it
+ * opens over the board, backlog, or list the person came from, offers a link to
+ * the full page, and tells that page when something changed so it can refresh.
+ */
+export function TicketDetail({
+  ticketKey,
+  variant,
+  project,
+  workflow,
+  users,
+  components,
+  onClose,
+  onChanged,
+}: {
+  ticketKey: string;
+  variant: "page" | "modal";
+  project: Project;
+  workflow: Workflow;
+  users: User[];
+  components: Component[];
+  onClose?: () => void;
+  onChanged?: () => void;
+}) {
+  const ticket = useLoad(() => api.ticket(ticketKey), [ticketKey]);
+  const comments = useLoad(() => api.comments(ticketKey), [ticketKey]);
+  const history = useLoad(() => api.history(ticketKey), [ticketKey]);
+  const [editing, setEditing] = useState(false);
 
   const refresh = () => {
     ticket.reload();
     comments.reload();
     history.reload();
+    onChanged?.();
+  };
+  const close = () => {
+    if (editing && !window.confirm("Discard your unsaved changes?")) return;
+    onClose?.();
   };
 
-  if (ticket.error) {
+  if (variant === "page") {
+    if (ticket.error) {
+      return (
+        <>
+          <ErrorNote error={ticket.error} />
+          <Link to={`/p/${projectKey(ticketKey)}`}>Back to {projectKey(ticketKey)}</Link>
+        </>
+      );
+    }
+    if (!ticket.data) return <p className="muted">Loading...</p>;
     return (
-      <main>
-        <ErrorNote error={ticket.error} />
-        <Link to={`/p/${projectKey}`}>Back to {projectKey}</Link>
-      </main>
-    );
-  }
-  if (!ticket.data || !project.data || !workflow.data || !users.data || !components.data) {
-    return <main><p className="muted">Loading...</p></main>;
-  }
-
-  return (
-    <main className="wide">
       <TicketView
-        key={key}
+        variant="page"
         ticket={ticket.data.data}
         etag={ticket.data.etag}
-        project={project.data}
-        workflow={workflow.data}
-        users={users.data}
-        components={components.data}
+        project={project}
+        workflow={workflow}
+        users={users}
+        components={components}
         comments={comments.data ?? []}
         commentsError={comments.error}
         history={history.data ?? []}
         historyError={history.error}
+        editing={editing}
+        setEditing={setEditing}
         onChange={refresh}
       />
-    </main>
+    );
+  }
+
+  const title = ticket.data ? `${ticket.data.data.key} ${ticket.data.data.title}` : ticketKey;
+  return (
+    <Modal
+      title={title}
+      wide
+      focusFirstField={false}
+      onClose={close}
+      actions={<Link to={`/t/${ticketKey}`} className="button">Open as a page</Link>}
+    >
+      {ticket.error && <ErrorNote error={ticket.error} />}
+      {!ticket.data && !ticket.error && <p className="muted">Loading...</p>}
+      {ticket.data && (
+        <TicketView
+          variant="modal"
+          ticket={ticket.data.data}
+          etag={ticket.data.etag}
+          project={project}
+          workflow={workflow}
+          users={users}
+          components={components}
+          comments={comments.data ?? []}
+          commentsError={comments.error}
+          history={history.data ?? []}
+          historyError={history.error}
+          editing={editing}
+          setEditing={setEditing}
+          onChange={refresh}
+          onDeleted={() => {
+            onChanged?.();
+            onClose?.();
+          }}
+        />
+      )}
+    </Modal>
   );
 }
 
@@ -91,6 +187,7 @@ function describe(ev: HistoryEvent, users: User[], components: Component[]): str
 }
 
 function TicketView(props: {
+  variant: "page" | "modal";
   ticket: Ticket;
   etag: string | null;
   project: Project;
@@ -101,13 +198,16 @@ function TicketView(props: {
   commentsError: string | null;
   history: HistoryEvent[];
   historyError: string | null;
+  editing: boolean;
+  setEditing: (editing: boolean) => void;
   onChange: () => void;
+  onDeleted?: () => void;
 }) {
-  const { ticket: t, project, workflow, users, components } = props;
+  const { ticket: t, project, workflow, users, components, editing, setEditing } = props;
   const { user: me } = useAuth();
   const navigate = useNavigate();
-  const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const modal = props.variant === "modal";
   const editable = canEdit(project);
 
   async function run(action: () => Promise<unknown>) {
@@ -125,7 +225,8 @@ function TicketView(props: {
     setError(null);
     try {
       await api.deleteTicket(t.key);
-      navigate(`/p/${t.project_key}`);
+      if (props.onDeleted) props.onDeleted();
+      else navigate(`/p/${t.project_key}`);
     } catch (err) {
       setError(errorMessage(err));
     }
@@ -168,12 +269,16 @@ function TicketView(props: {
 
   return (
     <>
-      <p className="crumbs">
-        <Link to="/">Projects</Link> / <Link to={`/p/${t.project_key}`}>{t.project_key}</Link> / {t.key}
-      </p>
-      <h1>{t.title}</h1>
+      {!modal && (
+        <>
+          <p className="crumbs">
+            <Link to="/">Projects</Link> / <Link to={`/p/${t.project_key}`}>{t.project_key}</Link> / {t.key}
+          </p>
+          <h1>{t.title}</h1>
+        </>
+      )}
       <div className="toolbar" role="toolbar" aria-label="Ticket actions">
-        <span className="muted key">{t.key}</span>
+        {!modal && <span className="muted key">{t.key}</span>}
         {editable && !editing && (
           <button className="secondary" onClick={() => setEditing(true)}>Edit</button>
         )}
@@ -256,7 +361,9 @@ function TicketView(props: {
               <dt>Component</dt><dd>{t.component?.name ?? <span className="muted">None</span>}</dd>
               <dt>Team</dt><dd>{t.team?.name ?? <span className="muted">None</span>}</dd>
               <dt>Due</dt><dd>{t.due_date ? <DueBadge ticket={t} /> : <span className="muted">No due date</span>}</dd>
-              <dt>Parent</dt><dd>{t.parent_key ? <Link to={`/t/${t.parent_key}`}>{t.parent_key}</Link> : <span className="muted">None</span>}</dd>
+              <dt>Parent</dt><dd>
+                {t.parent_key ? (modal ? <TicketLink ticketKey={t.parent_key}>{t.parent_key}</TicketLink> : <Link to={`/t/${t.parent_key}`}>{t.parent_key}</Link>) : <span className="muted">None</span>}
+              </dd>
               <dt>Labels</dt>
               <dd>{t.labels.length ? t.labels.map((l) => <span key={l} className="label first">{l}</span>) : <span className="muted">None</span>}</dd>
             </dl>

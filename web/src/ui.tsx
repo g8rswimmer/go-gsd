@@ -183,7 +183,23 @@ export function Person({ user }: { user: UserRef }) {
  * trap, Escape handling, and inert background. Mount it only while it should
  * be open; unmounting closes it and discards the form state inside.
  */
-export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Modal({
+  title,
+  onClose,
+  children,
+  actions,
+  wide = false,
+  focusFirstField = true,
+}: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+  /** Extra controls shown beside the close button. */
+  actions?: ReactNode;
+  wide?: boolean;
+  /** Move focus to the first form field on open; otherwise the browser picks the first control. */
+  focusFirstField?: boolean;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
@@ -191,17 +207,18 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
     const d = ref.current;
     if (d && !d.open) {
       d.showModal();
-      // showModal focuses the first focusable element (the close button); the
-      // first form field is the better starting point.
-      d.querySelector<HTMLElement>("input, textarea, select")?.focus();
+      // showModal focuses the first focusable element (the close button); for forms the
+      // first field is the better starting point.
+      if (focusFirstField) d.querySelector<HTMLElement>("input, textarea, select")?.focus();
     }
     return () => d?.close();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
     <dialog
       ref={ref}
-      className="modal"
+      className={wide ? "modal wide" : "modal"}
       aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault(); // Escape
@@ -214,9 +231,12 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
       <div className="modal-body">
         <div className="modal-head">
           <h2 id={titleId}>{title}</h2>
-          <button type="button" className="secondary" aria-label="Close" onClick={onClose}>
-            ×
-          </button>
+          <div className="modal-actions">
+            {actions}
+            <button type="button" className="secondary" aria-label="Close" onClick={onClose}>
+              ×
+            </button>
+          </div>
         </div>
         {children}
       </div>

@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { TicketLink, useOpenTicket } from "../ticketLink";
 import {
   DndContext,
   DragOverlay,
@@ -280,22 +281,33 @@ function Column({
 }
 
 function Card({ ticket, editable }: { ticket: Ticket; editable: boolean }) {
-  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+  const open = useOpenTicket();
+  // A click anywhere on the card opens the ticket; the key is also a real link for keyboard users.
+  const onClick = (e: MouseEvent<HTMLElement>) => {
+    if (!(e.target as HTMLElement).closest("a")) open(ticket.key);
+  };
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } = useDraggable({
     id: `t-${ticket.id}`,
     data: { ticket },
     disabled: !editable,
   });
   if (!editable) {
     return (
-      <div className="ticket-card">
+      <div className="ticket-card clickable" onClick={onClick}>
         <CardBody ticket={ticket} link />
       </div>
     );
   }
   return (
     <div
-      ref={setNodeRef}
-      className={`ticket-card draggable${isDragging ? " dragging" : ""}`}
+      ref={(el) => {
+        setNodeRef(el);
+        // Naming the card as the activator means only keys pressed on the card itself start a
+        // drag; Enter on the key link inside it follows the link instead.
+        setActivatorNodeRef(el);
+      }}
+      className={`ticket-card draggable clickable${isDragging ? " dragging" : ""}`}
+      onClick={onClick}
       {...attributes}
       {...listeners}
       aria-label={`${ticket.key} ${ticket.title}`}
@@ -310,7 +322,7 @@ function CardBody({ ticket, link }: { ticket: Ticket; link: boolean }) {
   return (
     <>
       <div className="tc-top">
-        {link ? <Link to={`/t/${ticket.key}`} className="tc-key">{ticket.key}</Link> : <span className="tc-key">{ticket.key}</span>}
+        {link ? <TicketLink ticketKey={ticket.key} className="tc-key">{ticket.key}</TicketLink> : <span className="tc-key">{ticket.key}</span>}
         <PriorityMark priority={ticket.priority} />
       </div>
       <div className="tc-title">{ticket.title}</div>

@@ -1,44 +1,31 @@
 import { useState } from "react";
-import { Link, NavLink, Outlet, useParams } from "react-router-dom";
-import { api, canEdit, canViewSettings } from "../api";
+import { Link, NavLink, Outlet, useParams, useSearchParams } from "react-router-dom";
+import { canEdit, canViewSettings } from "../api";
 import { NewTicketForm } from "../components/NewTicketForm";
-import type { ProjectCtx } from "../project";
-import { ErrorNote, Modal, useLoad } from "../ui";
+import { useProjectData } from "../project";
+import { TICKET_PARAM, TicketLink, useCloseTicket } from "../ticketLink";
+import { ErrorNote, Modal } from "../ui";
+import { TicketDetail } from "./TicketPage";
 
-/** Header, navigation, and shared data for every page of a project. */
+/**
+ * Header, navigation, and shared data for the project's working pages: the
+ * board, the backlog, and the ticket list. (Settings is its own page.) A ticket
+ * named in ?ticket= opens in a modal over whichever page is showing.
+ */
 export function ProjectLayout() {
   const { key = "" } = useParams();
-  const project = useLoad(() => api.project(key), [key]);
-  const workflow = useLoad(() => api.workflow(key), [key]);
-  const users = useLoad(() => api.users(), []);
-  const teams = useLoad(() => api.teams(), []);
-  const components = useLoad(() => api.components(key), [key]);
-  const templates = useLoad(() => api.templates(key), [key]);
+  const [params] = useSearchParams();
   const [creating, setCreating] = useState(false);
   const [created, setCreated] = useState<string | null>(null);
   const [token, setToken] = useState(0);
+  const closeTicket = useCloseTicket();
+  const { ctx, error } = useProjectData(key, token);
 
-  const error = project.error ?? workflow.error ?? users.error ?? components.error ?? templates.error;
   if (error) return <main><ErrorNote error={error} /></main>;
-  if (!project.data || !workflow.data || !users.data || !teams.data || !components.data || !templates.data) {
-    return <main><p className="muted">Loading...</p></main>;
-  }
-  const p = project.data;
-
-  const ctx: ProjectCtx = {
-    project: p,
-    workflow: workflow.data,
-    users: users.data,
-    teams: teams.data,
-    components: components.data,
-    templates: templates.data,
-    token,
-    reloadMeta: () => {
-      workflow.reload();
-      components.reload();
-      templates.reload();
-    },
-  };
+  if (!ctx) return <main><p className="muted">Loading...</p></main>;
+  const p = ctx.project;
+  const openKey = params.get(TICKET_PARAM);
+  const bump = () => setToken((n) => n + 1);
 
   return (
     <main className="wide board-wide">
@@ -64,7 +51,7 @@ export function ProjectLayout() {
       )}
       {created && (
         <p role="status" className="ok">
-          Created <Link to={`/t/${created}`}>{created}</Link>
+          Created <TicketLink ticketKey={created}>{created}</TicketLink>
         </p>
       )}
 
@@ -74,17 +61,31 @@ export function ProjectLayout() {
         <Modal title="New ticket" onClose={() => setCreating(false)}>
           <NewTicketForm
             project={p}
-            users={users.data}
-            components={components.data}
-            templates={templates.data}
+            users={ctx.users}
+            components={ctx.components}
+            templates={ctx.templates}
             onCancel={() => setCreating(false)}
             onCreated={(k) => {
               setCreating(false);
               setCreated(k);
-              setToken((n) => n + 1);
+              bump();
             }}
           />
         </Modal>
+      )}
+
+      {openKey && !creating && (
+        <TicketDetail
+          key={openKey}
+          variant="modal"
+          ticketKey={openKey}
+          project={p}
+          workflow={ctx.workflow}
+          users={ctx.users}
+          components={ctx.components}
+          onClose={closeTicket}
+          onChanged={bump}
+        />
       )}
     </main>
   );
