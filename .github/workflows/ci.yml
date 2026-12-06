@@ -30,6 +30,9 @@ jobs:
       - uses: golangci/golangci-lint-action@v6
         with:
           version: v1.64.8
+          # The prebuilt binary is built with an older Go than go.mod targets;
+          # build it with the runner's Go instead.
+          install-mode: goinstall
       - run: go test -race -count=1 ./...
 
   web:
