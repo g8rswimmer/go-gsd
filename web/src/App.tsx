@@ -1,9 +1,17 @@
 import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider, useAuth } from "./auth";
 import { Login } from "./pages/Login";
-import { ProjectPage } from "./pages/ProjectPage";
-import { ProjectSettings } from "./pages/ProjectSettings";
+import { Backlog } from "./pages/Backlog";
+import { Board } from "./pages/Board";
+import { ProjectLayout } from "./pages/ProjectLayout";
 import { Projects } from "./pages/Projects";
+import { TicketList } from "./pages/TicketList";
+import { AccessSection } from "./pages/settings/AccessSection";
+import { BoardSection } from "./pages/settings/BoardSection";
+import { ComponentsSection } from "./pages/settings/ComponentsSection";
+import { SettingsLayout } from "./pages/settings/SettingsLayout";
+import { TemplatesSection } from "./pages/settings/TemplatesSection";
+import { WorkflowSection } from "./pages/settings/WorkflowSection";
 import { TicketPage } from "./pages/TicketPage";
 
 function Shell() {
@@ -21,8 +29,19 @@ function Shell() {
       </header>
       <Routes>
         <Route path="/" element={<Projects />} />
-        <Route path="/p/:key" element={<ProjectPage />} />
-        <Route path="/p/:key/settings" element={<ProjectSettings />} />
+        <Route path="/p/:key" element={<ProjectLayout />}>
+          <Route index element={<Board />} />
+          <Route path="backlog" element={<Backlog />} />
+          <Route path="tickets" element={<TicketList />} />
+          <Route path="settings" element={<SettingsLayout />}>
+            <Route index element={<Navigate to="access" replace />} />
+            <Route path="access" element={<AccessSection />} />
+            <Route path="workflow" element={<WorkflowSection />} />
+            <Route path="board" element={<BoardSection />} />
+            <Route path="components" element={<ComponentsSection />} />
+            <Route path="templates" element={<TemplatesSection />} />
+          </Route>
+        </Route>
         <Route path="/t/:key" element={<TicketPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

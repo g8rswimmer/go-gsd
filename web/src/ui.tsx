@@ -223,3 +223,44 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
     </dialog>
   );
 }
+
+/** Compact age: "<1h", "5h", "3d", "2w". */
+export function fmtDuration(sinceIso: string, now: number = Date.now()): string {
+  const ms = Math.max(0, now - new Date(sinceIso).getTime());
+  const h = Math.floor(ms / 3_600_000);
+  if (h < 1) return "<1h";
+  if (h < 24) return `${h}h`;
+  const d = Math.floor(h / 24);
+  return d < 14 ? `${d}d` : `${Math.floor(d / 7)}w`;
+}
+
+/** The viewer's local calendar date as YYYY-MM-DD. */
+export function todayLocal(now: Date = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+}
+
+/** Past due and not yet resolved. Dates compare as YYYY-MM-DD strings. */
+export function isOverdue(t: { due_date: string | null; status: { category: Category } }, today = todayLocal()): boolean {
+  return t.due_date !== null && t.due_date < today && t.status.category !== "done";
+}
+
+/** Formats a YYYY-MM-DD date without shifting it across time zones. */
+export function fmtDate(d: string): string {
+  const [y, m, day] = d.split("-").map(Number);
+  return new Date(y, m - 1, day).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+export function DueBadge({ ticket }: { ticket: { due_date: string | null; status: { category: Category } } }) {
+  if (!ticket.due_date) return null;
+  const today = todayLocal();
+  if (isOverdue(ticket, today)) {
+    return (
+      <span className="due overdue" title={`Overdue since ${ticket.due_date}`}>
+        <span aria-hidden="true">⚠ </span>Overdue {fmtDate(ticket.due_date)}
+      </span>
+    );
+  }
+  const label = ticket.due_date === today ? "Due today" : `Due ${fmtDate(ticket.due_date)}`;
+  return <span className={ticket.status.category === "done" ? "due done" : "due"}>{label}</span>;
+}
