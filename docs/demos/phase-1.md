@@ -85,31 +85,31 @@ The full API is described in `api/openapi.yaml`; a test fails if the spec and th
 
 | Check | Requirement | Pass? |
 |-------|-------------|-------|
-| Email + password login and logout; wrong credentials give one generic error | FR-1, NFR-4 | |
-| Session cookie is HttpOnly and SameSite=Lax; passwords stored as argon2id | NFR-4 | |
-| Org roles admin and member exist; only admins create users and teams | FR-2 | |
-| Teams can be created and have members (API) | FR-3 | |
-| Any signed-in user can view every project, board data, ticket, and history | FR-2 | |
-| A user with no project role cannot create, edit, transition, comment, or delete | FR-65 | |
-| Contributor edits any ticket; cannot delete or manage members | FR-65 | |
-| Maintainer also deletes tickets; cannot manage members | FR-65 | |
-| Project admin manages members; last project admin is protected | FR-65 | |
-| Org admin acts in any project without a role | FR-65 | |
-| Roles do not carry across projects | FR-65 | |
-| Project key is validated and unique; creator becomes project admin | FR-5 | |
-| New ticket is a button at the top of the project page that opens a modal; the modal closes on Escape, backdrop, ×, and Cancel, keeps your input on a server error, and discards it on close | FR-6 | |
-| Project Settings (access management) is available to project members and org admins; only project admins and org admins can change access; users with no project role see neither the link nor the list | FR-65 | |
-| Ticket IDs are `KEY-N`, sequential and gap-free under concurrent creation | FR-7 | |
-| Ticket CRUD with type, priority, assignee, reporter, labels, points, parent | FR-6 | |
-| Sub-task / epic parent rules enforced | FR-6 | |
-| Comments on tickets | FR-8 | |
-| Every field change, status move, comment, and creation is in the history, with actor and time | FR-9 | |
-| Current stage is shown on list and detail; default workflow has six stages in three categories | FR-13, FR-15 | |
-| Moving to a done-category stage sets resolved time; reopening clears it | FR-53 | |
-| Stale edit is refused (ETag / If-Match) | architecture 7 | |
-| Unknown routes and bad input return problem+json errors | NFR-5 | |
-| `make demo-smoke` passes (29 checks) | plan: demo gate | |
-| CI green, including the demo job | plan: Phase 1 exit | |
+| Email + password login and logout; wrong credentials give one generic error | FR-1, NFR-4 | Y |
+| Session cookie is HttpOnly and SameSite=Lax; passwords stored as argon2id | NFR-4 | Y |
+| Org roles admin and member exist; only admins create users and teams | FR-2 | Y |
+| Teams can be created and have members (API) | FR-3 | Y |
+| Any signed-in user can view every project, board data, ticket, and history | FR-2 | Y |
+| A user with no project role cannot create, edit, transition, comment, or delete | FR-65 | Y |
+| Contributor edits any ticket; cannot delete or manage members | FR-65 | Y |
+| Maintainer also deletes tickets; cannot manage members | FR-65 | Y |
+| Project admin manages members; last project admin is protected | FR-65 | Y |
+| Org admin acts in any project without a role | FR-65 | Y |
+| Roles do not carry across projects | FR-65 | Y |
+| Project key is validated and unique; creator becomes project admin | FR-5 | Y |
+| New ticket is a button at the top of the project page that opens a modal; the modal closes on Escape, backdrop, ×, and Cancel, keeps your input on a server error, and discards it on close | FR-6 | Y |
+| Project Settings (access management) is available to project members and org admins; only project admins and org admins can change access; users with no project role see neither the link nor the list | FR-65 | Y |
+| Ticket IDs are `KEY-N`, sequential and gap-free under concurrent creation | FR-7 | Y |
+| Ticket CRUD with type, priority, assignee, reporter, labels, points, parent | FR-6 | Y |
+| Sub-task / epic parent rules enforced | FR-6 | Y |
+| Comments on tickets | FR-8 | Y |
+| Every field change, status move, comment, and creation is in the history, with actor and time | FR-9 | Y |
+| Current stage is shown on list and detail; default workflow has six stages in three categories | FR-13, FR-15 | Y |
+| Moving to a done-category stage sets resolved time; reopening clears it | FR-53 | Y |
+| Stale edit is refused (ETag / If-Match) | architecture 7 | Y |
+| Unknown routes and bad input return problem+json errors | NFR-5 | Y |
+| `make demo-smoke` passes (29 checks) | plan: demo gate | Y |
+| CI green, including the demo job | plan: Phase 1 exit | Y |
 
 ## Known limitations
 
