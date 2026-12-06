@@ -154,6 +154,8 @@ export const api = {
 };
 
 export const canEdit = (p: Project) => p.your_role !== "viewer";
+/** Settings are for project members (any explicit role) and org admins. */
+export const canViewSettings = canEdit;
 export const canDelete = (p: Project) =>
   p.your_role === "admin" || p.your_role === "maintainer" || p.your_role === "project_admin";
 export const canManage = (p: Project) => p.your_role === "admin" || p.your_role === "project_admin";

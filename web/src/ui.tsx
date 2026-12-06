@@ -177,3 +177,49 @@ export function Person({ user }: { user: UserRef }) {
     </span>
   );
 }
+
+/**
+ * Modal dialog built on the native <dialog> element, which provides the focus
+ * trap, Escape handling, and inert background. Mount it only while it should
+ * be open; unmounting closes it and discards the form state inside.
+ */
+export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+
+  useEffect(() => {
+    const d = ref.current;
+    if (d && !d.open) {
+      d.showModal();
+      // showModal focuses the first focusable element (the close button); the
+      // first form field is the better starting point.
+      d.querySelector<HTMLElement>("input, textarea, select")?.focus();
+    }
+    return () => d?.close();
+  }, []);
+
+  return (
+    <dialog
+      ref={ref}
+      className="modal"
+      aria-labelledby={titleId}
+      onCancel={(e) => {
+        e.preventDefault(); // Escape
+        onClose();
+      }}
+      onClick={(e) => {
+        if (e.target === ref.current) onClose(); // backdrop click
+      }}
+    >
+      <div className="modal-body">
+        <div className="modal-head">
+          <h2 id={titleId}>{title}</h2>
+          <button type="button" className="secondary" aria-label="Close" onClick={onClose}>
+            ×
+          </button>
+        </div>
+        {children}
+      </div>
+    </dialog>
+  );
+}

@@ -2,6 +2,7 @@ import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider, useAuth } from "./auth";
 import { Login } from "./pages/Login";
 import { ProjectPage } from "./pages/ProjectPage";
+import { ProjectSettings } from "./pages/ProjectSettings";
 import { Projects } from "./pages/Projects";
 import { TicketPage } from "./pages/TicketPage";
 
@@ -21,6 +22,7 @@ function Shell() {
       <Routes>
         <Route path="/" element={<Projects />} />
         <Route path="/p/:key" element={<ProjectPage />} />
+        <Route path="/p/:key/settings" element={<ProjectSettings />} />
         <Route path="/t/:key" element={<TicketPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

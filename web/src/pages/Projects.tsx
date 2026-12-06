@@ -30,6 +30,7 @@ export function Projects() {
       {projects.loading && <p className="muted">Loading...</p>}
       {projects.data && projects.data.length === 0 && <p className="muted">No projects yet. Create the first one below.</p>}
       {projects.data && projects.data.length > 0 && (
+        <div className="table-wrap">
         <table>
           <thead>
             <tr>
@@ -50,6 +51,7 @@ export function Projects() {
             ))}
           </tbody>
         </table>
+        </div>
       )}
 
       <h2>New project</h2>
