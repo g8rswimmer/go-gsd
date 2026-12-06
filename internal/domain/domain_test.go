@@ -2,6 +2,7 @@ package domain
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -99,5 +100,95 @@ func TestDefaultWorkflowHasEachCategory(t *testing.T) {
 	}
 	if !seen[CategoryTodo] || !seen[CategoryInProgress] || !seen[CategoryDone] {
 		t.Fatalf("categories = %v", seen)
+	}
+}
+
+func TestWorkflowAllows(t *testing.T) {
+	wf := Workflow{
+		Statuses: []Status{
+			{ID: 1, Name: "Backlog"}, {ID: 2, Name: "In Progress"}, {ID: 3, Name: "Done"},
+			{ID: 4, Name: "Parked", IsGlobalTarget: true},
+		},
+		Transitions: []Transition{{From: 1, To: 2}, {From: 2, To: 3}},
+	}
+	tests := []struct {
+		from, to int64
+		want     bool
+		why      string
+	}{
+		{1, 2, true, "explicit transition"},
+		{2, 3, true, "explicit transition"},
+		{2, 1, false, "transitions are one-way"},
+		{1, 3, false, "no transition"},
+		{3, 3, true, "the same status is always allowed"},
+		{1, 4, true, "global target from anywhere"},
+		{3, 4, true, "global target from the last status"},
+		{4, 1, false, "a global target is not a global source"},
+		{1, 99, false, "unknown status"},
+	}
+	for _, tt := range tests {
+		if got := wf.Allows(tt.from, tt.to); got != tt.want {
+			t.Errorf("Allows(%d, %d) = %v, want %v (%s)", tt.from, tt.to, got, tt.want, tt.why)
+		}
+	}
+}
+
+func TestValidateDueDate(t *testing.T) {
+	d, err := ValidateDueDate("2026-12-31")
+	if err != nil || d.Year() != 2026 || d.Month() != 12 || d.Day() != 31 {
+		t.Fatalf("got %v, %v", d, err)
+	}
+	for _, bad := range []string{"", "31/12/2026", "2026-13-01", "2026-02-30", "2026-1-1", "tomorrow", "2026-12-31T10:00:00Z"} {
+		if _, err := ValidateDueDate(bad); err == nil {
+			t.Errorf("ValidateDueDate(%q) accepted", bad)
+		}
+	}
+}
+
+func TestNormalizeChecklist(t *testing.T) {
+	got, err := NormalizeChecklist([]string{" one ", "", "  ", "two"})
+	if err != nil || !reflect.DeepEqual(got, []string{"one", "two"}) {
+		t.Fatalf("got %v, %v", got, err)
+	}
+	if got, err := NormalizeChecklist(nil); err != nil || got == nil || len(got) != 0 {
+		t.Fatalf("nil checklist = %v, %v (want an empty, non-nil list)", got, err)
+	}
+	if _, err := NormalizeChecklist([]string{strings.Repeat("x", MaxChecklistText+1)}); err == nil {
+		t.Error("long step accepted")
+	}
+	many := make([]string, MaxChecklistItems+1)
+	for i := range many {
+		many[i] = "step"
+	}
+	if _, err := NormalizeChecklist(many); err == nil {
+		t.Error("too many steps accepted")
+	}
+}
+
+func TestValidateFilterParams(t *testing.T) {
+	ok := map[string]string{"type": "bug", "resolved": "false", "due": "overdue"}
+	if err := ValidateFilterParams(ok); err != nil {
+		t.Fatal(err)
+	}
+	for name, p := range map[string]map[string]string{
+		"empty":       {},
+		"nil":         nil,
+		"unknown key": {"password": "x"},
+		"empty value": {"type": ""},
+		"long value":  {"q": strings.Repeat("x", MaxFilterValueLen+1)},
+	} {
+		if err := ValidateFilterParams(p); err == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+	tooMany := map[string]string{}
+	for k := range FilterParamKeys {
+		tooMany[k] = "v"
+	}
+	for i := 0; len(tooMany) <= MaxFilterParams; i++ {
+		tooMany[fmt.Sprintf("x%d", i)] = "v"
+	}
+	if err := ValidateFilterParams(tooMany); err == nil {
+		t.Error("too many params accepted")
 	}
 }

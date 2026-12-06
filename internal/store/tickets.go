@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -10,33 +11,52 @@ import (
 	"github.com/g8rswimmer/go-gsd/internal/domain"
 )
 
-// ticketSelect is the shared SELECT for tickets, joined with everything the
-// API embeds. Callers append a WHERE clause.
-const ticketSelect = `
-SELECT t.id, p.key, t.number, t.type, t.title, t.description, t.priority,
+// ticketCols and ticketFrom are the shared SELECT for tickets, joined with
+// everything the API embeds. Callers append a WHERE clause.
+const ticketCols = `t.id, p.key, t.number, t.type, t.title, t.description, t.priority,
        t.status_id, s.name, s.category,
        t.assignee_id, a.name, t.reporter_id, r.name,
        pt.number, t.points, t.created_at, t.updated_at, t.resolved_at,
-       COALESCE((SELECT array_agg(l.label ORDER BY l.label) FROM ticket_labels l WHERE l.ticket_id = t.id), '{}')
+       COALESCE((SELECT array_agg(l.label ORDER BY l.label) FROM ticket_labels l WHERE l.ticket_id = t.id), '{}'),
+       t.due_date, cp.id, cp.name, ct.id, ct.name,
+       COALESCE((SELECT max(e.at) FROM ticket_events e WHERE e.ticket_id = t.id AND e.type = 'status_changed'), t.created_at),
+       COALESCE((SELECT json_agg(json_build_object('id', c.id, 'text', c.text, 'done', c.done) ORDER BY c.position, c.id)
+                 FROM ticket_checklist_items c WHERE c.ticket_id = t.id), '[]'::json)`
+
+const ticketFrom = `
 FROM tickets t
 JOIN projects p ON p.id = t.project_id
 JOIN statuses s ON s.id = t.status_id
 JOIN users r ON r.id = t.reporter_id
 LEFT JOIN users a ON a.id = t.assignee_id
-LEFT JOIN tickets pt ON pt.id = t.parent_id`
+LEFT JOIN tickets pt ON pt.id = t.parent_id
+LEFT JOIN components cp ON cp.id = t.component_id
+LEFT JOIN teams ct ON ct.id = cp.owner_team_id`
 
-func scanTicket(r scanner) (domain.Ticket, error) {
+const ticketSelect = "SELECT " + ticketCols + ticketFrom
+
+func scanTicket(r scanner) (domain.Ticket, error) { return scanTicketExtra(r) }
+
+// scanTicketExtra scans a ticketCols row followed by extra destinations.
+func scanTicketExtra(r scanner, extra ...any) (domain.Ticket, error) {
 	var (
-		t          domain.Ticket
-		assigneeID *int64
-		assignee   *string
-		parentNum  *int64
+		t             domain.Ticket
+		assigneeID    *int64
+		assignee      *string
+		parentNum     *int64
+		due           *time.Time
+		compID        *int64
+		compName      *string
+		teamID        *int64
+		teamName      *string
+		checklistJSON []byte
 	)
-	err := r.Scan(&t.ID, &t.ProjectKey, &t.Number, &t.Type, &t.Title, &t.Description, &t.Priority,
+	dest := []any{&t.ID, &t.ProjectKey, &t.Number, &t.Type, &t.Title, &t.Description, &t.Priority,
 		&t.Status.ID, &t.Status.Name, &t.Status.Category,
 		&assigneeID, &assignee, &t.Reporter.ID, &t.Reporter.Name,
-		&parentNum, &t.Points, &t.CreatedAt, &t.UpdatedAt, &t.ResolvedAt, &t.Labels)
-	if err != nil {
+		&parentNum, &t.Points, &t.CreatedAt, &t.UpdatedAt, &t.ResolvedAt, &t.Labels,
+		&due, &compID, &compName, &teamID, &teamName, &t.StatusSince, &checklistJSON}
+	if err := r.Scan(append(dest, extra...)...); err != nil {
 		return t, err
 	}
 	t.Key = domain.FormatTicketKey(t.ProjectKey, t.Number)
@@ -50,11 +70,27 @@ func scanTicket(r scanner) (domain.Ticket, error) {
 	if t.Labels == nil {
 		t.Labels = []string{}
 	}
+	if due != nil {
+		d := due.Format("2006-01-02")
+		t.DueDate = &d
+	}
+	if compID != nil && compName != nil {
+		t.Component = &domain.ComponentRef{ID: *compID, Name: *compName}
+	}
+	if teamID != nil && teamName != nil {
+		t.Team = &domain.TeamRef{ID: *teamID, Name: *teamName}
+	}
+	t.Checklist = []domain.ChecklistItem{}
+	if err := json.Unmarshal(checklistJSON, &t.Checklist); err != nil {
+		return t, fmt.Errorf("decode checklist: %w", err)
+	}
 	return t, nil
 }
 
 // CreateTicketInput describes a new ticket. Validation of text fields is the
-// caller's job; references (assignee, parent, status) are checked here.
+// caller's job; references (assignee, parent, status, component) are checked
+// here. When Description is empty or Checklist is nil, the project's template
+// for the ticket type fills them in.
 type CreateTicketInput struct {
 	OrgID       int64
 	ProjectID   int64
@@ -68,6 +104,9 @@ type CreateTicketInput struct {
 	ParentKey   *string
 	Points      *int
 	Labels      []string // already normalized
+	DueDate     *string  // YYYY-MM-DD
+	ComponentID *int64
+	Checklist   *[]string // nil: copy the template's steps; already normalized
 }
 
 // CreateTicket inserts a ticket and its initial history events.
@@ -81,9 +120,35 @@ func (s *Store) CreateTicket(ctx context.Context, in CreateTicketInput) (domain.
 		if err := checkAssignee(ctx, tx, in.OrgID, in.AssigneeID); err != nil {
 			return err
 		}
+		if err := checkComponent(ctx, tx, in.ProjectID, in.ComponentID); err != nil {
+			return err
+		}
+		due, err := parseDue(in.DueDate)
+		if err != nil {
+			return err
+		}
 		parentID, err := resolveParent(ctx, tx, in.ProjectID, in.Type, in.ParentKey, 0)
 		if err != nil {
 			return err
+		}
+
+		description, checklist := in.Description, []string{}
+		if in.Checklist != nil {
+			checklist = *in.Checklist
+		}
+		if in.Description == "" || in.Checklist == nil {
+			tpl, err := getTemplate(ctx, tx, in.ProjectID, in.Type)
+			if err != nil {
+				return err
+			}
+			if tpl != nil {
+				if in.Description == "" {
+					description = tpl.Body
+				}
+				if in.Checklist == nil {
+					checklist = tpl.Checklist
+				}
+			}
 		}
 
 		var number int64
@@ -96,18 +161,26 @@ func (s *Store) CreateTicket(ctx context.Context, in CreateTicketInput) (domain.
 		var id int64
 		err = tx.QueryRow(ctx, `
 			INSERT INTO tickets (org_id, project_id, number, type, title, description, priority,
-			                     status_id, assignee_id, reporter_id, parent_id, points, resolved_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+			                     status_id, assignee_id, reporter_id, parent_id, points,
+			                     due_date, component_id, resolved_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
 			        CASE WHEN (SELECT category FROM statuses WHERE id = $8) = 'done' THEN now() END)
 			RETURNING id`,
-			in.OrgID, in.ProjectID, number, in.Type, in.Title, in.Description, in.Priority,
-			statusID, in.AssigneeID, in.ActorID, parentID, in.Points).Scan(&id)
+			in.OrgID, in.ProjectID, number, in.Type, in.Title, description, in.Priority,
+			statusID, in.AssigneeID, in.ActorID, parentID, in.Points, due, in.ComponentID).Scan(&id)
 		if err != nil {
 			return fmt.Errorf("insert ticket: %w", err)
 		}
 		for _, l := range in.Labels {
 			if _, err := tx.Exec(ctx, `INSERT INTO ticket_labels (ticket_id, label) VALUES ($1, $2)`, id, l); err != nil {
 				return fmt.Errorf("insert label: %w", err)
+			}
+		}
+		for i, text := range checklist {
+			if _, err := tx.Exec(ctx,
+				`INSERT INTO ticket_checklist_items (ticket_id, position, text) VALUES ($1, $2, $3)`,
+				id, i, text); err != nil {
+				return fmt.Errorf("insert checklist item: %w", err)
 			}
 		}
 		if _, err := tx.Exec(ctx, `
@@ -130,6 +203,17 @@ func (s *Store) CreateTicket(ctx context.Context, in CreateTicketInput) (domain.
 		return domain.Ticket{}, err
 	}
 	return created, nil
+}
+
+func parseDue(s *string) (*time.Time, error) {
+	if s == nil {
+		return nil, nil
+	}
+	d, err := domain.ValidateDueDate(*s)
+	if err != nil {
+		return nil, invalidf("%s", err)
+	}
+	return &d, nil
 }
 
 func resolveInitialStatus(ctx context.Context, q querier, projectID int64, requested *int64) (int64, error) {
@@ -173,6 +257,21 @@ func checkAssignee(ctx context.Context, q querier, orgID int64, assigneeID *int6
 	}
 	if !ok {
 		return invalidf("assignee %d does not exist", *assigneeID)
+	}
+	return nil
+}
+
+func checkComponent(ctx context.Context, q querier, projectID int64, componentID *int64) error {
+	if componentID == nil {
+		return nil
+	}
+	var ok bool
+	if err := q.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM components WHERE id = $1 AND project_id = $2)`, *componentID, projectID).Scan(&ok); err != nil {
+		return err
+	}
+	if !ok {
+		return invalidf("component %d does not exist in this project", *componentID)
 	}
 	return nil
 }
@@ -223,15 +322,100 @@ func (s *Store) GetTicket(ctx context.Context, projectID, number int64) (domain.
 	return t, notFound(err)
 }
 
-// TicketFilter narrows ListTickets. Zero values mean no filter.
+// TicketFilter narrows ticket queries. Zero values mean no filter.
 type TicketFilter struct {
-	StatusID   int64
-	AssigneeID int64
-	Type       domain.TicketType
-	Label      string
-	Query      string // case-insensitive match on title or description
-	After      int64  // cursor: only tickets with number < After
-	Limit      int
+	StatusID    int64
+	StatusIDs   []int64 // any of these statuses
+	NotOnBoard  int64   // tickets whose status is mapped to no column of this board
+	AssigneeID  int64
+	Type        domain.TicketType
+	Label       string
+	Query       string // case-insensitive match on title or description
+	ComponentID int64
+	TeamID      int64  // the owning team of the ticket's component
+	Epic        int64  // number of an epic in the project: its children and their sub-tasks
+	Due         string // overdue, today, week, none, or has
+	Today       time.Time
+	Resolved    *bool
+	After       int64 // cursor: only tickets with number < After
+	Limit       int
+}
+
+// DueFilters are the accepted values of TicketFilter.Due.
+var DueFilters = map[string]bool{"overdue": true, "today": true, "week": true, "none": true, "has": true}
+
+// conditions turns the filter into WHERE conditions on the ticket query
+// (aliases from ticketFrom), appending bind values to args.
+func (f TicketFilter) conditions(args []any) ([]string, []any) {
+	var conds []string
+	arg := func(v any) string {
+		args = append(args, v)
+		return "$" + strconv.Itoa(len(args))
+	}
+	if f.StatusID != 0 {
+		conds = append(conds, "t.status_id = "+arg(f.StatusID))
+	}
+	if len(f.StatusIDs) > 0 {
+		conds = append(conds, "t.status_id = ANY("+arg(f.StatusIDs)+")")
+	}
+	if f.NotOnBoard != 0 {
+		conds = append(conds, "NOT EXISTS (SELECT 1 FROM column_statuses cs WHERE cs.board_id = "+arg(f.NotOnBoard)+" AND cs.status_id = t.status_id)")
+	}
+	if f.AssigneeID != 0 {
+		conds = append(conds, "t.assignee_id = "+arg(f.AssigneeID))
+	}
+	if f.Type != "" {
+		conds = append(conds, "t.type = "+arg(f.Type))
+	}
+	if f.Label != "" {
+		conds = append(conds, "EXISTS (SELECT 1 FROM ticket_labels fl WHERE fl.ticket_id = t.id AND fl.label = "+arg(f.Label)+")")
+	}
+	if f.Query != "" {
+		n := arg("%" + escapeLike(f.Query) + "%")
+		conds = append(conds, `(t.title ILIKE `+n+` ESCAPE '\' OR t.description ILIKE `+n+` ESCAPE '\')`)
+	}
+	if f.ComponentID != 0 {
+		conds = append(conds, "t.component_id = "+arg(f.ComponentID))
+	}
+	if f.TeamID != 0 {
+		conds = append(conds, "cp.owner_team_id = "+arg(f.TeamID))
+	}
+	if f.Epic != 0 {
+		n := arg(f.Epic)
+		epic := "(SELECT e.id FROM tickets e WHERE e.project_id = t.project_id AND e.number = " + n + ")"
+		conds = append(conds, "(t.parent_id = "+epic+" OR t.parent_id IN (SELECT c.id FROM tickets c WHERE c.parent_id = "+epic+"))")
+	}
+	if f.Due != "" {
+		today := f.Today
+		if today.IsZero() {
+			today = time.Now().UTC()
+		}
+		day := time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)
+		switch f.Due {
+		case "overdue":
+			conds = append(conds, "(t.due_date < "+arg(day)+"::date AND t.resolved_at IS NULL)")
+		case "today":
+			conds = append(conds, "t.due_date = "+arg(day)+"::date")
+		case "week":
+			n := arg(day)
+			conds = append(conds, "t.due_date BETWEEN "+n+"::date AND "+n+"::date + 6")
+		case "none":
+			conds = append(conds, "t.due_date IS NULL")
+		case "has":
+			conds = append(conds, "t.due_date IS NOT NULL")
+		}
+	}
+	if f.Resolved != nil {
+		if *f.Resolved {
+			conds = append(conds, "t.resolved_at IS NOT NULL")
+		} else {
+			conds = append(conds, "t.resolved_at IS NULL")
+		}
+	}
+	if f.After > 0 {
+		conds = append(conds, "t.number < "+arg(f.After))
+	}
+	return conds, args
 }
 
 // ListTickets returns tickets newest first, plus the cursor for the next page
@@ -240,32 +424,8 @@ func (s *Store) ListTickets(ctx context.Context, projectID int64, f TicketFilter
 	if f.Limit <= 0 || f.Limit > 200 {
 		f.Limit = 50
 	}
-	where := []string{"t.project_id = $1"}
-	args := []any{projectID}
-	add := func(cond string, v any) {
-		args = append(args, v)
-		where = append(where, strings.ReplaceAll(cond, "?", "$"+strconv.Itoa(len(args))))
-	}
-	if f.StatusID != 0 {
-		add("t.status_id = ?", f.StatusID)
-	}
-	if f.AssigneeID != 0 {
-		add("t.assignee_id = ?", f.AssigneeID)
-	}
-	if f.Type != "" {
-		add("t.type = ?", f.Type)
-	}
-	if f.Label != "" {
-		add("EXISTS (SELECT 1 FROM ticket_labels fl WHERE fl.ticket_id = t.id AND fl.label = ?)", f.Label)
-	}
-	if f.Query != "" {
-		args = append(args, "%"+escapeLike(f.Query)+"%")
-		n := strconv.Itoa(len(args))
-		where = append(where, `(t.title ILIKE $`+n+` ESCAPE '\' OR t.description ILIKE $`+n+` ESCAPE '\')`)
-	}
-	if f.After > 0 {
-		add("t.number < ?", f.After)
-	}
+	conds, args := f.conditions([]any{projectID})
+	where := append([]string{"t.project_id = $1"}, conds...)
 	args = append(args, f.Limit+1)
 	q := ticketSelect + " WHERE " + strings.Join(where, " AND ") +
 		" ORDER BY t.number DESC LIMIT $" + strconv.Itoa(len(args))
@@ -308,6 +468,8 @@ type TicketPatch struct {
 	ParentKey   domain.Optional[string]
 	Points      domain.Optional[int]
 	Labels      domain.Optional[[]string] // already normalized
+	DueDate     domain.Optional[string]   // YYYY-MM-DD; null clears
+	ComponentID domain.Optional[int64]
 }
 
 // UpdateTicket applies patch and records one history event per changed field.
@@ -408,6 +570,40 @@ func (s *Store) UpdateTicket(ctx context.Context, orgID, projectID, number, acto
 			}
 		}
 
+		if patch.DueDate.Set {
+			var nv *string
+			if patch.DueDate.Valid {
+				v := patch.DueDate.Value
+				nv = &v
+			}
+			due, err := parseDue(nv)
+			if err != nil {
+				return err
+			}
+			if !sameKey(cur.DueDate, nv) {
+				set("due_date", due)
+				events = append(events, fieldEvent{"due_date", keyText(cur.DueDate), keyText(nv)})
+			}
+		}
+
+		if patch.ComponentID.Set {
+			var nv *int64
+			if patch.ComponentID.Valid {
+				nv = &patch.ComponentID.Value
+			}
+			if err := checkComponent(ctx, tx, projectID, nv); err != nil {
+				return err
+			}
+			var curID *int64
+			if cur.Component != nil {
+				curID = &cur.Component.ID
+			}
+			if !samePtr(curID, nv) {
+				set("component_id", nv)
+				events = append(events, fieldEvent{"component", idPtrText(curID), idPtrText(nv)})
+			}
+		}
+
 		if len(sets) > 0 {
 			args = append(args, cur.ID)
 			if _, err := tx.Exec(ctx,
@@ -482,6 +678,13 @@ func sameID(a *domain.UserRef, b *int64) bool {
 	return a.ID == *b
 }
 
+func samePtr(a, b *int64) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
+}
+
 func idText(u *domain.UserRef) string {
 	if u == nil {
 		return ""
@@ -536,10 +739,18 @@ func sameStrings(a, b []string) bool {
 	return true
 }
 
-// TransitionTicket moves a ticket to another status of its project's workflow.
-// Phase 1 allows any move; configurable transitions arrive with Phase 2. Moving
-// into a done-category status sets resolved_at; moving out clears it. Moving to
-// the current status is a no-op that records nothing.
+// TransitionError reports a move the project's workflow does not allow.
+type TransitionError struct{ From, To string }
+
+func (e *TransitionError) Error() string {
+	return fmt.Sprintf("the workflow does not allow moving a ticket from %q to %q", e.From, e.To)
+}
+
+// TransitionTicket moves a ticket to another status of its project's workflow,
+// if the workflow allows it (the target is a global target, or a transition
+// from the current status exists). Moving into a done-category status sets
+// resolved_at; moving out clears it (reopen). Moving to the current status is a
+// no-op that records nothing.
 func (s *Store) TransitionTicket(ctx context.Context, projectID, number, actorID, toStatusID int64) (domain.Ticket, error) {
 	var out domain.Ticket
 	err := s.inTx(ctx, func(tx txn) error {
@@ -554,6 +765,13 @@ func (s *Store) TransitionTicket(ctx context.Context, projectID, number, actorID
 			return err
 		}
 		if fromID != toStatusID {
+			wf, err := loadWorkflow(ctx, tx, projectID)
+			if err != nil {
+				return err
+			}
+			if !wf.Allows(fromID, toStatusID) {
+				return &TransitionError{From: statusName(wf, fromID), To: statusName(wf, toStatusID)}
+			}
 			if _, err := tx.Exec(ctx, `
 				UPDATE tickets SET status_id = $2, updated_at = now(),
 				    resolved_at = CASE WHEN (SELECT category FROM statuses WHERE id = $2) = 'done' THEN now() END
@@ -574,6 +792,15 @@ func (s *Store) TransitionTicket(ctx context.Context, projectID, number, actorID
 		return domain.Ticket{}, err
 	}
 	return out, nil
+}
+
+func statusName(wf domain.Workflow, id int64) string {
+	for _, st := range wf.Statuses {
+		if st.ID == id {
+			return st.Name
+		}
+	}
+	return strconv.FormatInt(id, 10)
 }
 
 // DeleteTicket removes a ticket and, by cascade, its comments and history.
@@ -678,4 +905,30 @@ func (s *Store) ListEvents(ctx context.Context, projectID, number int64) ([]doma
 		out = append(out, e)
 	}
 	return out, rows.Err()
+}
+
+// ShiftTicketHistory moves a ticket's timestamps (creation, updates, resolution,
+// comments, and history) back by d. It exists so the demo seed can give tickets
+// a believable past; nothing in the application calls it.
+func (s *Store) ShiftTicketHistory(ctx context.Context, projectID, number int64, d time.Duration) error {
+	return s.inTx(ctx, func(tx txn) error {
+		var id int64
+		if err := tx.QueryRow(ctx,
+			`SELECT id FROM tickets WHERE project_id = $1 AND number = $2`, projectID, number).Scan(&id); err != nil {
+			return notFound(err)
+		}
+		secs := d.Seconds()
+		for _, q := range []string{
+			`UPDATE tickets SET created_at = created_at - make_interval(secs => $2),
+			                    updated_at = updated_at - make_interval(secs => $2),
+			                    resolved_at = resolved_at - make_interval(secs => $2) WHERE id = $1`,
+			`UPDATE ticket_events SET at = at - make_interval(secs => $2) WHERE ticket_id = $1`,
+			`UPDATE comments SET created_at = created_at - make_interval(secs => $2) WHERE ticket_id = $1`,
+		} {
+			if _, err := tx.Exec(ctx, q, id, secs); err != nil {
+				return fmt.Errorf("shift history: %w", err)
+			}
+		}
+		return nil
+	})
 }

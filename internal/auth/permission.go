@@ -13,6 +13,9 @@ const (
 	PermTicketDelete
 	// PermProjectManage: manage project membership and settings.
 	PermProjectManage
+	// PermConfigure: configure the project's workflow, boards, components, and
+	// ticket templates (FR-65: maintainers and up).
+	PermConfigure
 )
 
 // minRole is the lowest project role granting each permission.
@@ -20,6 +23,7 @@ var minRole = map[Permission]domain.ProjectRole{
 	PermTicketWrite:   domain.ProjectContributor,
 	PermTicketDelete:  domain.ProjectMaintainer,
 	PermProjectManage: domain.ProjectAdmin,
+	PermConfigure:     domain.ProjectMaintainer,
 }
 
 var roleRank = map[domain.ProjectRole]int{

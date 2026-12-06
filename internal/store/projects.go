@@ -47,12 +47,17 @@ func (s *Store) CreateProject(ctx context.Context, orgID int64, key, name string
 			orgID, p.ID).Scan(&workflowID); err != nil {
 			return fmt.Errorf("insert workflow: %w", err)
 		}
+		// New workflows start flexible: every status can be reached from any
+		// other. Maintainers tighten this from the workflow editor.
 		for i, st := range domain.DefaultWorkflow {
 			if _, err := tx.Exec(ctx,
-				`INSERT INTO statuses (workflow_id, name, category, position) VALUES ($1, $2, $3, $4)`,
+				`INSERT INTO statuses (workflow_id, name, category, position, is_global_target) VALUES ($1, $2, $3, $4, true)`,
 				workflowID, st.Name, st.Category, i); err != nil {
 				return fmt.Errorf("insert status: %w", err)
 			}
+		}
+		if _, err := createDefaultBoard(ctx, tx, orgID, p.ID, "Kanban board"); err != nil {
+			return err
 		}
 		if _, err := tx.Exec(ctx,
 			`INSERT INTO project_members (project_id, user_id, role) VALUES ($1, $2, $3)`,
@@ -91,6 +96,13 @@ func (s *Store) ProjectByKey(ctx context.Context, orgID int64, key string) (doma
 	p, err := scanProject(s.pool.QueryRow(ctx,
 		`SELECT `+projectCols+` FROM projects p WHERE p.org_id = $1 AND p.key = $2`, orgID, key))
 	return p, notFound(err)
+}
+
+// ProjectKeyByID returns a project's key.
+func (s *Store) ProjectKeyByID(ctx context.Context, projectID int64) (string, error) {
+	var key string
+	err := s.pool.QueryRow(ctx, `SELECT key FROM projects WHERE id = $1`, projectID).Scan(&key)
+	return key, notFound(err)
 }
 
 // ProjectRole returns userID's explicit role in the project, or "" for none.
@@ -203,23 +215,8 @@ func guardLastAdmin(ctx context.Context, q querier, projectID, userID int64) err
 
 // ListStatuses returns the project's workflow statuses in order.
 func (s *Store) ListStatuses(ctx context.Context, projectID int64) ([]domain.Status, error) {
-	rows, err := s.pool.Query(ctx, `
-		SELECT st.id, st.name, st.category, st.position
-		FROM statuses st JOIN workflows w ON w.id = st.workflow_id
-		WHERE w.project_id = $1 ORDER BY st.position, st.id`, projectID)
-	if err != nil {
-		return nil, fmt.Errorf("list statuses: %w", err)
-	}
-	defer rows.Close()
-	out := []domain.Status{}
-	for rows.Next() {
-		var st domain.Status
-		if err := rows.Scan(&st.ID, &st.Name, &st.Category, &st.Position); err != nil {
-			return nil, fmt.Errorf("scan status: %w", err)
-		}
-		out = append(out, st)
-	}
-	return out, rows.Err()
+	wf, err := loadWorkflow(ctx, s.pool, projectID)
+	return wf.Statuses, err
 }
 
 // ProjectRolesForUser returns userID's explicit role in every project, keyed by
