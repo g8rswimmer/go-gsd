@@ -200,25 +200,25 @@ Tick the displayed number against the hand-computed value above.
 
 | Check | Requirement | Pass? |
 |-------|-------------|-------|
-| Cycle time shows 23 tickets, average 8.04, median 8, 85th percentile 9, 5 to 14 | FR-29 | |
-| Lead time shows average 12.22, median 11, 85th percentile 16 | FR-30 | |
-| Throughput shows 0, 0, 0, 0, 0, 0, 6, 2, 6, 2, 4, 3 | FR-33 | |
-| Velocity shows 26, 32, 26 completed against 34, 34, 37 committed; trailing average 26, 29, 28 | FR-27 | |
-| Sprint 4's burndown starts at 32 and ends at 17, with scope 32, 34, 36 | FR-28, FR-57, FR-64 | |
-| The cumulative flow diagram shows the Code Review band widening; day -30 and day -1 match the table | FR-31 | |
-| Time in status names **Code Review** the bottleneck at 5.34 days per visit over 26 visits | FR-32 | |
-| The control chart's rolling average uses a window of 5 and a band of one standard deviation | FR-34, FR-59 | |
-| Every report filters by project, team, ticket type, and date range, and the filter survives a reload | FR-35 | |
-| Choosing only Code Review as the cycle-time stage changes the average to 5.65, and "Use the default" restores 8.04; contributors cannot change it | FR-55 | |
-| Epic report: Checkout flow 7 of 9 done, 31 of 38 points, 7 left; Payments platform 8 of 10, 35 of 42, 7 left | FR-56 | |
-| Sprint report for Sprint 3: 26 points completed, 2 tickets (11 points) pushed back; for Sprint 4: 2 points added and a re-estimate | FR-57 | |
-| Created vs resolved shows the backlog growing by 13; average age counts 13 unfinished tickets; workload matches | FR-58 | |
-| Completion rate: Platform 58%, Web 75%, PLT 67% | FR-49 | |
-| Deferrals: 10 in the range (five due dates, five carry-overs), each with who did it | FR-50 | |
-| Dave (viewer) can read every report | FR-65 | |
-| An upgraded Phase 3 database still opens, and tickets resolved before this phase report sensibly | migration | |
-| `make demo-smoke` passes (120 checks) | plan: demo gate | |
-| CI green, including the demo job | plan: Phase 4 exit | |
+| Cycle time shows 23 tickets, average 8.04, median 8, 85th percentile 9, 5 to 14 | FR-29 | Y |
+| Lead time shows average 12.22, median 11, 85th percentile 16 | FR-30 | Y |
+| Throughput shows 0, 0, 0, 0, 0, 0, 6, 2, 6, 2, 4, 3 | FR-33 | Y |
+| Velocity shows 26, 32, 26 completed against 34, 34, 37 committed; trailing average 26, 29, 28 | FR-27 | Y |
+| Sprint 4's burndown starts at 32 and ends at 17, with scope 32, 34, 36 | FR-28, FR-57, FR-64 | Y |
+| The cumulative flow diagram shows the Code Review band widening; day -30 and day -1 match the table | FR-31 | Y |
+| Time in status names **Code Review** the bottleneck at 5.34 days per visit over 26 visits | FR-32 | Y |
+| The control chart's rolling average uses a window of 5 and a band of one standard deviation | FR-34, FR-59 | Y |
+| Every report filters by project, team, ticket type, and date range, and the filter survives a reload | FR-35 | Y |
+| Choosing only Code Review as the cycle-time stage changes the average to 5.65, and "Use the default" restores 8.04; contributors cannot change it | FR-55 | Y |
+| Epic report: Checkout flow 7 of 9 done, 31 of 38 points, 7 left; Payments platform 8 of 10, 35 of 42, 7 left | FR-56 | Y |
+| Sprint report for Sprint 3: 26 points completed, 2 tickets (11 points) pushed back; for Sprint 4: 2 points added and a re-estimate | FR-57 | Y |
+| Created vs resolved shows the backlog growing by 13; average age counts 13 unfinished tickets; workload matches | FR-58 | Y |
+| Completion rate: Platform 58%, Web 75%, PLT 67% | FR-49 | Y |
+| Deferrals: 10 in the range (five due dates, five carry-overs), each with who did it | FR-50 | Y |
+| Dave (viewer) can read every report | FR-65 | Y |
+| An upgraded Phase 3 database still opens, and tickets resolved before this phase report sensibly | migration | Y |
+| `make demo-smoke` passes (120 checks) | plan: demo gate | Y |
+| CI green, including the demo job | plan: Phase 4 exit | Y |
 
 ## Known limitations
 
