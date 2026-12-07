@@ -24,8 +24,23 @@ services:
     environment:
       GSD_DATABASE_URL: postgres://gsd:gsd@db:5432/gsd?sslmode=disable
       GSD_AUTO_MIGRATE: "true"
+      # Demo-only values. A real install generates its own: openssl rand -base64 32
+      GSD_GITHUB_WEBHOOK_SECRET: demo-github-secret
+      GSD_SECRET_KEY: ZGVtby1vbmx5LWtleS1kZW1vLW9ubHkta2V5LTMyYnk=
+      # The demo's receiver is on the private network, which webhooks may not reach by default.
+      GSD_WEBHOOK_ALLOW_PRIVATE: "true"
+      GSD_REMINDER_INTERVAL: 1h
     ports:
       - "${GSD_PORT:-8080}:8080"
     depends_on:
       db:
         condition: service_healthy
+
+  # Shows outbound webhooks arriving: add a webhook to http://receiver:9000 in
+  # a project's Settings, then `make demo-receiver` to watch.
+  receiver:
+    build:
+      context: ../..
+      args:
+        VERSION: ${GSD_VERSION:-demo}
+    command: ["receive", "--addr", ":9000"]

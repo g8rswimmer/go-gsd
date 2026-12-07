@@ -16,6 +16,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/g8rswimmer/go-gsd/internal/auth"
+	"github.com/g8rswimmer/go-gsd/internal/secrets"
 	"github.com/g8rswimmer/go-gsd/internal/store"
 )
 
@@ -33,6 +34,14 @@ type Deps struct {
 	Version      string
 	Static       fs.FS // built web UI; may be nil
 	CookieSecure bool
+
+	// GitHubSecret signs GitHub's webhook deliveries; the GitHub endpoint is
+	// off without it. Secrets encrypts the signing secrets of outbound webhooks;
+	// they cannot be created without a key. EscalateAfterDays is how long a
+	// ticket stays overdue before maintainers hear about it.
+	GitHubSecret      string
+	Secrets           *secrets.Box
+	EscalateAfterDays int
 }
 
 // Server holds the dependencies shared by handlers.
@@ -83,6 +92,9 @@ func New(d Deps) http.Handler {
 			writeJSON(w, http.StatusOK, map[string]string{"version": d.Version})
 		})
 		r.Post("/auth/login", s.login)
+		// These take no session. GitHub signs its deliveries; scripts present an intake token.
+		r.Post("/integrations/github/webhook", s.githubWebhook)
+		r.Post("/intake/tickets", s.intakeTicket)
 
 		r.Group(func(r chi.Router) {
 			r.Use(s.requireAuth)
@@ -140,6 +152,26 @@ func New(d Deps) http.Handler {
 			r.Get("/sprints/{sprintID}/progress", s.sprintProgress)
 			r.Get("/sprints/{sprintID}/report", s.sprintReport)
 			r.Get("/tickets/{ticketKey}/epic-report", s.epicReport)
+			r.Get("/tickets/{ticketKey}/links", s.listLinks)
+
+			r.Get("/projects/{key}/integrations/github", s.getGitHubRules)
+			r.Put("/projects/{key}/integrations/github", s.putGitHubRules)
+			r.Delete("/projects/{key}/integrations/github", s.deleteGitHubRules)
+			r.Get("/projects/{key}/webhooks", s.listWebhooks)
+			r.Post("/projects/{key}/webhooks", s.createWebhook)
+			r.Patch("/webhooks/{webhookID}", s.updateWebhook)
+			r.Delete("/webhooks/{webhookID}", s.deleteWebhook)
+			r.Post("/webhooks/{webhookID}/test", s.testWebhook)
+			r.Get("/webhooks/{webhookID}/deliveries", s.listDeliveries)
+			r.Post("/webhook-deliveries/{deliveryID}/redeliver", s.redeliver)
+			r.Get("/projects/{key}/intake-tokens", s.listIntakeTokens)
+			r.Post("/projects/{key}/intake-tokens", s.createIntakeToken)
+			r.Delete("/intake-tokens/{tokenID}", s.revokeIntakeToken)
+
+			r.Get("/notifications", s.listNotifications)
+			r.Post("/notifications/read-all", s.readAllNotifications)
+			r.Post("/notifications/{notificationID}/read", s.readNotification)
+			r.With(requireAdmin).Post("/reminders/run", s.runReminders)
 
 			r.Get("/projects/{key}/components", s.listComponents)
 			r.Post("/projects/{key}/components", s.createComponent)

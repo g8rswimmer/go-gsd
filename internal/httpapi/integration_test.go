@@ -36,7 +36,7 @@ type env struct {
 	hash  string
 }
 
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T, opts ...func(*Deps)) *env {
 	t.Helper()
 	url := os.Getenv("GSD_TEST_DATABASE_URL")
 	if url == "" {
@@ -60,10 +60,14 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := New(Deps{
+	deps := Deps{
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Ping:   st, Store: st, OrgID: orgID, Version: "test",
-	})
+	}
+	for _, o := range opts {
+		o(&deps)
+	}
+	h := New(deps)
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	return &env{t: t, st: st, srv: srv, orgID: orgID, hash: hash}

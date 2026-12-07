@@ -1427,6 +1427,335 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/EpicReport" }
         "404": { $ref: "#/components/responses/Problem" }
+  /integrations/github/webhook:
+    post:
+      summary: Receive a GitHub webhook delivery (pull_request, push, create, delete, ping)
+      description: |
+        Point a GitHub repository webhook here (content type application/json) with the secret in GSD_GITHUB_WEBHOOK_SECRET.
+        The signature in X-Hub-Signature-256 is the authentication. Branches, pull requests, and commits that name a ticket
+        (GSD-42, in the branch, title, description, or commit message) are linked to it, and the project's rules may move it.
+        The response says what was linked and what was done, so GitHub's delivery log explains itself.
+      security: []
+      parameters:
+        - { name: X-GitHub-Event, in: header, required: true, schema: { type: string } }
+        - { name: X-Hub-Signature-256, in: header, required: true, schema: { type: string, example: "sha256=..." } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "200":
+          description: Applied (or ignored, with the reason)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GitHubResult" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /intake/tickets:
+    post:
+      summary: Create a ticket from a script (intake API), with optional de-duplication
+      description: |
+        Authenticated with a project's intake token (Authorization: Bearer gsdi_...). Creates a ticket in that project, reported
+        by the "Intake API" account. With a `dedupe_key`, a request matching an *open* ticket's key is a repeat: `skip` (the
+        default) returns the existing ticket with 200, and `group` also records the repeat as a comment and a higher
+        `occurrences`. Once the first ticket is resolved, the same key opens a new ticket.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title: { type: string }
+                description: { type: string }
+                type: { type: string, enum: [story, task, bug], default: task }
+                priority: { $ref: "#/components/schemas/Priority" }
+                labels: { type: array, items: { type: string } }
+                due_date: { type: string, format: date, nullable: true }
+                points: { type: integer, nullable: true }
+                component: { type: string, description: A component of the project, by name }
+                assignee: { type: string, format: email }
+                dedupe_key: { type: string, maxLength: 200 }
+                on_duplicate: { type: string, enum: [skip, group] }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IntakeResponse" }
+        "200":
+          description: A repeat of an open ticket
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IntakeResponse" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+  /tickets/{ticketKey}/links:
+    get:
+      summary: Branches, pull requests, and commits linked to a ticket
+      parameters: [{ $ref: "#/components/parameters/TicketKey" }]
+      responses:
+        "200":
+          description: Newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/ExternalLink" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /projects/{key}/integrations/github:
+    get:
+      summary: What the project does when a linked pull request opens or merges
+      parameters: [{ $ref: "#/components/parameters/ProjectKey" }]
+      responses:
+        "200":
+          description: The rules (`configured` is false until they are first saved) and whether the webhook secret is set
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GitHubRulesResponse" }
+    put:
+      summary: Set the pull-request rules (maintainer)
+      description: Without rules, links are recorded but no ticket is moved. A rule that moves a ticket only ever moves it forward, except reopening.
+      parameters: [{ $ref: "#/components/parameters/ProjectKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                on_opened_status_id: { type: integer, format: int64, nullable: true, description: Where an opened pull request moves a ticket that is not already further along }
+                on_merged_status_id: { type: integer, format: int64, nullable: true, description: Where a merged pull request moves the ticket }
+                close_when_all_merged: { type: boolean, description: Wait until none of the ticket's other pull requests is open (needs on_merged_status_id) }
+                reopen_on_new_pr: { type: boolean, description: A new pull request on a ticket this integration finished moves it back to on_opened_status_id (needs on_opened_status_id) }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GitHubRulesResponse" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+    delete:
+      summary: Remove the rules, so pull requests are only linked (maintainer)
+      parameters: [{ $ref: "#/components/parameters/ProjectKey" }]
+      responses:
+        "204": { description: Removed }
+        "403": { $ref: "#/components/responses/Problem" }
+  /projects/{key}/webhooks:
+    get:
+      summary: Outbound webhooks (project admin; the URLs can carry tokens)
+      parameters: [{ $ref: "#/components/parameters/ProjectKey" }]
+      responses:
+        "200":
+          description: The endpoints, the events they can subscribe to, and whether secrets can be stored (GSD_SECRET_KEY is set)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/WebhookEndpoint" }
+                  events: { type: array, items: { type: string } }
+                  can_encrypt: { type: boolean }
+        "403": { $ref: "#/components/responses/Problem" }
+    post:
+      summary: Add an outbound webhook (project admin)
+      description: |
+        Deliveries are POSTed as JSON with X-GSD-Event, X-GSD-Delivery, X-GSD-Timestamp, and X-GSD-Signature
+        (sha256= and the hex HMAC-SHA256 of the body under the secret). The secret is returned once, here. A delivery that
+        does not get a 2xx is retried with growing delays. Only events after the endpoint was created are sent.
+      parameters: [{ $ref: "#/components/parameters/ProjectKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url: { type: string, format: uri }
+                events: { type: array, description: Empty or omitted means every event, items: { type: string } }
+      responses:
+        "201":
+          description: Created, with the secret
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WebhookEndpoint" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /webhooks/{webhookID}:
+    patch:
+      summary: Change an outbound webhook's URL, events, or whether it is active (project admin)
+      parameters: [{ $ref: "#/components/parameters/WebhookID" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                url: { type: string, format: uri }
+                events: { type: array, items: { type: string } }
+                active: { type: boolean }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WebhookEndpoint" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    delete:
+      summary: Remove an outbound webhook and its delivery log (project admin)
+      parameters: [{ $ref: "#/components/parameters/WebhookID" }]
+      responses:
+        "204": { description: Removed }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /webhooks/{webhookID}/test:
+    post:
+      summary: Queue a test ping to an outbound webhook (project admin)
+      parameters: [{ $ref: "#/components/parameters/WebhookID" }]
+      responses:
+        "202": { description: Queued }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /webhooks/{webhookID}/deliveries:
+    get:
+      summary: The latest deliveries to an outbound webhook (project admin)
+      parameters: [{ $ref: "#/components/parameters/WebhookID" }]
+      responses:
+        "200":
+          description: Newest first, at most 50
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/WebhookDelivery" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /webhook-deliveries/{deliveryID}/redeliver:
+    post:
+      summary: Send a delivery again, with the same payload (project admin)
+      parameters: [{ $ref: "#/components/parameters/DeliveryID" }]
+      responses:
+        "202": { description: Queued }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /projects/{key}/intake-tokens:
+    get:
+      summary: The project's intake tokens (project admin); the secrets are not shown
+      parameters: [{ $ref: "#/components/parameters/ProjectKey" }]
+      responses:
+        "200":
+          description: Active tokens
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/IntakeToken" }
+        "403": { $ref: "#/components/responses/Problem" }
+    post:
+      summary: Create an intake token (project admin)
+      description: The token is returned once; only its hash is kept.
+      parameters: [{ $ref: "#/components/parameters/ProjectKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+      responses:
+        "201":
+          description: Created, with the token
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IntakeToken" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+  /intake-tokens/{tokenID}:
+    delete:
+      summary: Revoke an intake token (project admin)
+      parameters: [{ $ref: "#/components/parameters/TokenID" }]
+      responses:
+        "204": { description: Revoked }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /notifications:
+    get:
+      summary: The caller's notifications, newest first
+      description: Assigned to you, mentioned (@name, the part of an email before the @), a comment on your ticket, and reminder and escalation digests.
+      parameters:
+        - { name: unread, in: query, schema: { type: boolean } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 30 } }
+        - { name: before, in: query, description: Cursor - the id of the last notification already seen, schema: { type: integer, format: int64 } }
+      responses:
+        "200":
+          description: A page, with the unread total
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Notification" }
+                  unread: { type: integer }
+                  next_cursor: { type: integer, format: int64 }
+        "400": { $ref: "#/components/responses/Problem" }
+  /notifications/read-all:
+    post:
+      summary: Mark all of the caller's notifications read
+      responses:
+        "200":
+          description: How many were marked
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  marked: { type: integer }
+  /notifications/{notificationID}/read:
+    post:
+      summary: Mark one notification read
+      parameters: [{ $ref: "#/components/parameters/NotificationID" }]
+      responses:
+        "204": { description: Marked }
+        "404": { $ref: "#/components/responses/Problem" }
+  /reminders/run:
+    post:
+      summary: Send due and overdue reminders now (org admin)
+      description: |
+        The server does this hourly. Each person gets at most one reminder digest and one escalation digest a day; a
+        ticket is reminded about once per due date. Overdue tickets older than the escalation window go to the
+        project's maintainers and admins.
+      responses:
+        "200":
+          description: What was sent
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReminderResult" }
+        "403": { $ref: "#/components/responses/Problem" }
 components:
   securitySchemes:
     sessionCookie:
@@ -1466,6 +1795,10 @@ components:
     ResolvedFilter: { name: resolved, in: query, schema: { type: boolean } }
     SprintFilter: { name: sprint_id, in: query, description: Tickets in this sprint, schema: { type: integer, format: int64 } }
     SprintID: { name: sprintID, in: path, required: true, schema: { type: integer, format: int64 } }
+    WebhookID: { name: webhookID, in: path, required: true, schema: { type: integer, format: int64 } }
+    DeliveryID: { name: deliveryID, in: path, required: true, schema: { type: integer, format: int64 } }
+    TokenID: { name: tokenID, in: path, required: true, schema: { type: integer, format: int64 } }
+    NotificationID: { name: notificationID, in: path, required: true, schema: { type: integer, format: int64 } }
   responses:
     Problem:
       description: Error (RFC 7807)
@@ -1589,7 +1922,7 @@ components:
       properties:
         id: { type: integer, format: int64 }
         actor: { $ref: "#/components/schemas/UserRef" }
-        type: { type: string, enum: [created, field_changed, status_changed, comment_added, scope_changed] }
+        type: { type: string, enum: [created, field_changed, status_changed, comment_added, scope_changed, linked] }
         sprint_id: { type: integer, format: int64, description: The sprint a scope_changed event belongs to }
         field: { type: string }
         old_value: { type: string }
@@ -1957,3 +2290,117 @@ components:
                   status: { type: string }
                   count: { type: integer }
                   points: { type: integer }
+    ExternalLink:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        kind: { type: string, enum: [pull_request, branch, commit] }
+        external_id: { type: string, example: "acme/app#12" }
+        repo: { type: string }
+        title: { type: string }
+        url: { type: string }
+        state: { type: string, enum: [open, draft, merged, closed, active, deleted] }
+        author: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    GitHubRules:
+      type: object
+      properties:
+        configured: { type: boolean }
+        on_opened_status_id: { type: integer, format: int64, nullable: true }
+        on_merged_status_id: { type: integer, format: int64, nullable: true }
+        close_when_all_merged: { type: boolean }
+        reopen_on_new_pr: { type: boolean }
+    GitHubRulesResponse:
+      type: object
+      properties:
+        rules: { $ref: "#/components/schemas/GitHubRules" }
+        webhook_ready: { type: boolean, description: GSD_GITHUB_WEBHOOK_SECRET is set }
+    GitHubResult:
+      type: object
+      properties:
+        event: { type: string }
+        ignored: { type: string }
+        links:
+          type: array
+          items:
+            type: object
+            properties:
+              ticket: { type: string }
+              kind: { type: string }
+              ref: { type: string }
+              state: { type: string }
+              changed: { type: boolean }
+        actions:
+          type: array
+          items:
+            type: object
+            properties:
+              ticket: { type: string }
+              action: { type: string, enum: [moved, reopened, skipped] }
+              to: { type: string }
+              reason: { type: string }
+    WebhookEndpoint:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        url: { type: string }
+        events: { type: array, description: Empty means every event, items: { type: string } }
+        active: { type: boolean }
+        created_at: { type: string, format: date-time }
+        secret: { type: string, description: Shown once, when the endpoint is created }
+    WebhookDelivery:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        event: { type: string }
+        status: { type: string, enum: [pending, delivered, failed] }
+        attempts: { type: integer }
+        response_code: { type: integer, nullable: true }
+        error: { type: string }
+        created_at: { type: string, format: date-time }
+        delivered_at: { type: string, format: date-time, nullable: true }
+    IntakeToken:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        created_at: { type: string, format: date-time }
+        last_used_at: { type: string, format: date-time, nullable: true }
+        token: { type: string, description: The secret; shown once, when the token is created }
+    IntakeResponse:
+      type: object
+      properties:
+        ticket: { $ref: "#/components/schemas/Ticket" }
+        duplicate: { type: boolean }
+        occurrences: { type: integer }
+    Notification:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        type: { type: string, enum: [assigned, mentioned, commented, reminder, escalation] }
+        ticket:
+          type: object
+          nullable: true
+          properties:
+            key: { type: string }
+            title: { type: string }
+        actor:
+          type: object
+          nullable: true
+          properties:
+            id: { type: integer, format: int64 }
+            name: { type: string }
+        data:
+          type: object
+          description: "assigned: none. mentioned and commented: excerpt. reminder: due and overdue lists. escalation: tickets."
+          additionalProperties: true
+        read_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+    ReminderResult:
+      type: object
+      properties:
+        reminders: { type: integer }
+        tickets: { type: integer }
+        escalations: { type: integer }
+        escalated: { type: integer }

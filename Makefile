@@ -1,4 +1,4 @@
-.PHONY: build test test-integration lint vet web run db-up db-down demo demo-seed demo-smoke demo-down ci
+.PHONY: build test test-integration lint vet web run db-up db-down demo demo-seed demo-smoke demo-replay demo-receiver demo-down ci
 
 VERSION ?= dev
 DEMO_COMPOSE := docker compose -f deploy/demo/compose.yml
@@ -43,6 +43,15 @@ demo-seed:
 
 demo-smoke:
 	./scripts/demo-smoke.sh
+
+# Send a recorded GitHub webhook to the demo, as if GitHub had:
+#   make demo-replay EVENT=pr-opened KEY=GSD-12     (events: pr-opened pr-merged pr-closed pr-draft pr-reopened push ping)
+demo-replay:
+	$(DEMO_COMPOSE) run --rm app replay --url http://app:8080 --event $(EVENT) --key $(KEY) $(ARGS)
+
+# Watch outbound webhooks arrive (add a webhook to http://receiver:9000 in Settings).
+demo-receiver:
+	$(DEMO_COMPOSE) logs -f --since 10m receiver
 
 demo-down:
 	$(DEMO_COMPOSE) down -v

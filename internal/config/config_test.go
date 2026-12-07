@@ -3,6 +3,7 @@ package config
 import (
 	"log/slog"
 	"testing"
+	"time"
 )
 
 func env(m map[string]string) func(string) string {
@@ -43,6 +44,21 @@ func TestLoad(t *testing.T) {
 			want: Config{Addr: ":8080", DatabaseURL: "postgres://x", LogLevel: slog.LevelInfo, DefaultOrg: "default",
 				AdminEmail: "admin@example.com", AdminPassword: "a-long-password", CookieSecure: true},
 		},
+		{
+			name: "integrations",
+			env: map[string]string{
+				"GSD_DATABASE_URL": "postgres://x", "GSD_GITHUB_WEBHOOK_SECRET": "s3cret", "GSD_SECRET_KEY": " abc= ",
+				"GSD_WEBHOOK_ALLOW_PRIVATE": "true", "GSD_DISABLE_WORKER": "1", "GSD_REMINDER_INTERVAL": "30m", "GSD_ESCALATE_AFTER_DAYS": "5",
+			},
+			want: Config{Addr: ":8080", DatabaseURL: "postgres://x", LogLevel: slog.LevelInfo, DefaultOrg: "default",
+				GitHubWebhookSecret: "s3cret", SecretKey: "abc=", WebhookAllowPrivate: true, DisableWorker: true,
+				ReminderInterval: 30 * time.Minute, EscalateAfterDays: 5},
+		},
+		{name: "bad reminder interval", env: map[string]string{"GSD_DATABASE_URL": "x", "GSD_REMINDER_INTERVAL": "soon"}, wantErr: true},
+		{name: "reminder interval too short", env: map[string]string{"GSD_DATABASE_URL": "x", "GSD_REMINDER_INTERVAL": "5s"}, wantErr: true},
+		{name: "bad escalation days", env: map[string]string{"GSD_DATABASE_URL": "x", "GSD_ESCALATE_AFTER_DAYS": "0"}, wantErr: true},
+		{name: "non-numeric escalation days", env: map[string]string{"GSD_DATABASE_URL": "x", "GSD_ESCALATE_AFTER_DAYS": "a few"}, wantErr: true},
+		{name: "bad allow private", env: map[string]string{"GSD_DATABASE_URL": "x", "GSD_WEBHOOK_ALLOW_PRIVATE": "sure"}, wantErr: true},
 		{name: "admin email without password", env: map[string]string{"GSD_DATABASE_URL": "x", "GSD_ADMIN_EMAIL": "a@b.c"}, wantErr: true},
 		{name: "bad cookie secure", env: map[string]string{"GSD_DATABASE_URL": "x", "GSD_COOKIE_SECURE": "yes please"}, wantErr: true},
 		{name: "missing database url", env: map[string]string{}, wantErr: true},
@@ -54,6 +70,12 @@ func TestLoad(t *testing.T) {
 			got, err := Load(env(tt.env))
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
+			}
+			if tt.want.ReminderInterval == 0 { // the defaults every case shares
+				tt.want.ReminderInterval = time.Hour
+			}
+			if tt.want.EscalateAfterDays == 0 {
+				tt.want.EscalateAfterDays = 3
 			}
 			if !tt.wantErr && got != tt.want {
 				t.Fatalf("got %+v, want %+v", got, tt.want)

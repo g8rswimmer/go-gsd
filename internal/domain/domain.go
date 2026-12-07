@@ -125,6 +125,10 @@ const (
 	// deferral reports and is not shown in a ticket's history, where the same
 	// change already appears as a field change.
 	EventDeferred = "deferred"
+	// EventLinked records a change to a ticket's linked work (a pull request
+	// opened or merged, a branch pushed). Field is the link kind, Old and New the
+	// state before and after, and the text of the link is in New after a colon.
+	EventLinked = "linked"
 )
 
 // Sprint states.

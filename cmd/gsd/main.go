@@ -1,6 +1,9 @@
 // Command gsd runs the go-gsd server.
 //
 // Usage: gsd [serve|migrate|seed]   (default: serve)
+//
+//	gsd replay  send a recorded GitHub webhook to a server, to try the integration
+//	gsd receive run a small receiver that shows outbound webhooks arriving
 package main
 
 import (
@@ -18,8 +21,10 @@ import (
 	"github.com/g8rswimmer/go-gsd/internal/config"
 	"github.com/g8rswimmer/go-gsd/internal/domain"
 	"github.com/g8rswimmer/go-gsd/internal/httpapi"
+	"github.com/g8rswimmer/go-gsd/internal/secrets"
 	"github.com/g8rswimmer/go-gsd/internal/seed"
 	"github.com/g8rswimmer/go-gsd/internal/store"
+	"github.com/g8rswimmer/go-gsd/internal/worker"
 	"github.com/g8rswimmer/go-gsd/web"
 )
 
@@ -38,8 +43,14 @@ func run(args []string) error {
 	if len(args) > 0 {
 		cmd = args[0]
 	}
-	if cmd != "serve" && cmd != "migrate" && cmd != "seed" {
-		return fmt.Errorf("unknown command %q (want serve, migrate, or seed)", cmd)
+	switch cmd {
+	case "replay": // these two need no database or configuration
+		return runReplay(args[1:])
+	case "receive":
+		return runReceive(args[1:])
+	case "serve", "migrate", "seed":
+	default:
+		return fmt.Errorf("unknown command %q (want serve, migrate, seed, replay, or receive)", cmd)
 	}
 
 	cfg, err := config.Load(os.Getenv)
@@ -96,6 +107,27 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, st *stor
 	if err != nil {
 		return err
 	}
+	box, err := secrets.New(cfg.SecretKey)
+	if err != nil {
+		return fmt.Errorf("GSD_SECRET_KEY: %w", err)
+	}
+	if cfg.GitHubWebhookSecret == "" {
+		logger.Info("GitHub webhook is off: set GSD_GITHUB_WEBHOOK_SECRET to turn it on")
+	}
+	if box == nil {
+		logger.Info("outbound webhooks cannot be created: set GSD_SECRET_KEY (openssl rand -base64 32)")
+	}
+	if !cfg.DisableWorker {
+		w := &worker.Worker{
+			Store: st, OrgID: orgID, Logger: logger, Secrets: box, AllowPrivate: cfg.WebhookAllowPrivate,
+			ReminderEvery: cfg.ReminderInterval, EscalateAfterDays: cfg.EscalateAfterDays,
+		}
+		go func() {
+			if err := w.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
+				logger.Error("worker stopped", "err", err)
+			}
+		}()
+	}
 
 	srv := &http.Server{
 		Addr: cfg.Addr,
@@ -107,6 +139,10 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, st *stor
 			Version:      version,
 			Static:       static,
 			CookieSecure: cfg.CookieSecure,
+
+			GitHubSecret:      cfg.GitHubWebhookSecret,
+			Secrets:           box,
+			EscalateAfterDays: cfg.EscalateAfterDays,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}

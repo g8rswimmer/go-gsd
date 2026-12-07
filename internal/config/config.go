@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Config is the runtime configuration of the gsd server.
@@ -24,6 +25,23 @@ type Config struct {
 
 	// CookieSecure marks the session cookie Secure. Enable behind HTTPS.
 	CookieSecure bool
+
+	// GitHubWebhookSecret is the secret GitHub signs its webhook deliveries with;
+	// the GitHub endpoint is off without it.
+	GitHubWebhookSecret string
+	// SecretKey (base64, 32 bytes) encrypts the signing secrets of outbound
+	// webhooks; they cannot be created without it.
+	SecretKey string
+	// WebhookAllowPrivate lets outbound webhooks reach private and loopback
+	// addresses. Off by default, so a webhook cannot be aimed at the internal network.
+	WebhookAllowPrivate bool
+	// DisableWorker runs the server without the background worker (webhook
+	// delivery, reminders), for an instance that should only serve requests.
+	DisableWorker bool
+	// ReminderInterval is how often due and overdue reminders are sent.
+	ReminderInterval time.Duration
+	// EscalateAfterDays is how long a ticket stays overdue before maintainers hear of it.
+	EscalateAfterDays int
 }
 
 // Load reads configuration using getenv (typically os.Getenv).
@@ -54,6 +72,26 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if cfg.CookieSecure, err = parseBool(getenv, "GSD_COOKIE_SECURE"); err != nil {
 		return Config{}, err
+	}
+	cfg.GitHubWebhookSecret = getenv("GSD_GITHUB_WEBHOOK_SECRET")
+	cfg.SecretKey = strings.TrimSpace(getenv("GSD_SECRET_KEY"))
+	if cfg.WebhookAllowPrivate, err = parseBool(getenv, "GSD_WEBHOOK_ALLOW_PRIVATE"); err != nil {
+		return Config{}, err
+	}
+	if cfg.DisableWorker, err = parseBool(getenv, "GSD_DISABLE_WORKER"); err != nil {
+		return Config{}, err
+	}
+	cfg.ReminderInterval = time.Hour
+	if v := strings.TrimSpace(getenv("GSD_REMINDER_INTERVAL")); v != "" {
+		if cfg.ReminderInterval, err = time.ParseDuration(v); err != nil || cfg.ReminderInterval < time.Minute {
+			return Config{}, errors.New("GSD_REMINDER_INTERVAL must be a duration of at least a minute, such as 30m or 2h")
+		}
+	}
+	cfg.EscalateAfterDays = 3
+	if v := strings.TrimSpace(getenv("GSD_ESCALATE_AFTER_DAYS")); v != "" {
+		if cfg.EscalateAfterDays, err = strconv.Atoi(v); err != nil || cfg.EscalateAfterDays < 1 || cfg.EscalateAfterDays > 365 {
+			return Config{}, errors.New("GSD_ESCALATE_AFTER_DAYS must be a whole number of days from 1 to 365")
+		}
 	}
 
 	return cfg, nil

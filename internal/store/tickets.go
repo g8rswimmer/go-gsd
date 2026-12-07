@@ -130,103 +130,117 @@ type CreateTicketInput struct {
 	DueDate     *string  // YYYY-MM-DD
 	ComponentID *int64
 	Checklist   *[]string // nil: copy the template's steps; already normalized
+	DedupeKey   string    // set by the intake API; empty for everything else
 }
 
 // CreateTicket inserts a ticket and its initial history events.
 func (s *Store) CreateTicket(ctx context.Context, in CreateTicketInput) (domain.Ticket, error) {
 	var created domain.Ticket
 	err := s.inTx(ctx, func(tx txn) error {
-		statusID, err := resolveInitialStatus(ctx, tx, in.ProjectID, in.StatusID)
-		if err != nil {
-			return err
-		}
-		if err := checkAssignee(ctx, tx, in.OrgID, in.AssigneeID); err != nil {
-			return err
-		}
-		if err := checkComponent(ctx, tx, in.ProjectID, in.ComponentID); err != nil {
-			return err
-		}
-		due, err := parseDue(in.DueDate)
-		if err != nil {
-			return err
-		}
-		parentID, err := resolveParent(ctx, tx, in.ProjectID, in.Type, in.ParentKey, 0)
-		if err != nil {
-			return err
-		}
-
-		description, checklist := in.Description, []string{}
-		if in.Checklist != nil {
-			checklist = *in.Checklist
-		}
-		if in.Description == "" || in.Checklist == nil {
-			tpl, err := getTemplate(ctx, tx, in.ProjectID, in.Type)
-			if err != nil {
-				return err
-			}
-			if tpl != nil {
-				if in.Description == "" {
-					description = tpl.Body
-				}
-				if in.Checklist == nil {
-					checklist = tpl.Checklist
-				}
-			}
-		}
-
-		var number int64
-		if err := tx.QueryRow(ctx, `
-			UPDATE projects SET next_ticket_num = next_ticket_num + 1
-			WHERE id = $1 RETURNING next_ticket_num - 1`, in.ProjectID).Scan(&number); err != nil {
-			return fmt.Errorf("allocate ticket number: %w", notFound(err))
-		}
-
-		var id int64
-		err = tx.QueryRow(ctx, `
-			INSERT INTO tickets (org_id, project_id, number, type, title, description, priority,
-			                     status_id, assignee_id, reporter_id, parent_id, points,
-			                     due_date, component_id, rank, resolved_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
-			        (SELECT COALESCE(max(rank), 0) + $15 FROM tickets WHERE project_id = $2),
-			        CASE WHEN (SELECT category FROM statuses WHERE id = $8) = 'done' THEN now() END)
-			RETURNING id`,
-			in.OrgID, in.ProjectID, number, in.Type, in.Title, description, in.Priority,
-			statusID, in.AssigneeID, in.ActorID, parentID, in.Points, due, in.ComponentID, domain.RankGap).Scan(&id)
-		if err != nil {
-			return fmt.Errorf("insert ticket: %w", err)
-		}
-		for _, l := range in.Labels {
-			if _, err := tx.Exec(ctx, `INSERT INTO ticket_labels (ticket_id, label) VALUES ($1, $2)`, id, l); err != nil {
-				return fmt.Errorf("insert label: %w", err)
-			}
-		}
-		for i, text := range checklist {
-			if _, err := tx.Exec(ctx,
-				`INSERT INTO ticket_checklist_items (ticket_id, position, text) VALUES ($1, $2, $3)`,
-				id, i, text); err != nil {
-				return fmt.Errorf("insert checklist item: %w", err)
-			}
-		}
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO ticket_events (ticket_id, actor_id, type, new_value) VALUES ($1, $2, $3, $4)`,
-			id, in.ActorID, domain.EventCreated, in.Title); err != nil {
-			return fmt.Errorf("insert created event: %w", err)
-		}
-		// The initial status is recorded as a transition from nothing so that
-		// time-in-status and flow metrics see the ticket's whole life.
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO ticket_events (ticket_id, actor_id, type, to_status_id) VALUES ($1, $2, $3, $4)`,
-			id, in.ActorID, domain.EventStatusChanged, statusID); err != nil {
-			return fmt.Errorf("insert initial status event: %w", err)
-		}
-
-		created, err = scanTicket(tx.QueryRow(ctx, ticketSelect+` WHERE t.id = $1`, id))
+		var err error
+		created, err = createTicket(ctx, tx, in)
 		return err
 	})
 	if err != nil {
 		return domain.Ticket{}, err
 	}
 	return created, nil
+}
+
+// createTicket does CreateTicket's work in the caller's transaction.
+func createTicket(ctx context.Context, tx txn, in CreateTicketInput) (domain.Ticket, error) {
+	statusID, err := resolveInitialStatus(ctx, tx, in.ProjectID, in.StatusID)
+	if err != nil {
+		return domain.Ticket{}, err
+	}
+	if err := checkAssignee(ctx, tx, in.OrgID, in.AssigneeID); err != nil {
+		return domain.Ticket{}, err
+	}
+	if err := checkComponent(ctx, tx, in.ProjectID, in.ComponentID); err != nil {
+		return domain.Ticket{}, err
+	}
+	due, err := parseDue(in.DueDate)
+	if err != nil {
+		return domain.Ticket{}, err
+	}
+	parentID, err := resolveParent(ctx, tx, in.ProjectID, in.Type, in.ParentKey, 0)
+	if err != nil {
+		return domain.Ticket{}, err
+	}
+
+	description, checklist := in.Description, []string{}
+	if in.Checklist != nil {
+		checklist = *in.Checklist
+	}
+	if in.Description == "" || in.Checklist == nil {
+		tpl, err := getTemplate(ctx, tx, in.ProjectID, in.Type)
+		if err != nil {
+			return domain.Ticket{}, err
+		}
+		if tpl != nil {
+			if in.Description == "" {
+				description = tpl.Body
+			}
+			if in.Checklist == nil {
+				checklist = tpl.Checklist
+			}
+		}
+	}
+
+	var number int64
+	if err := tx.QueryRow(ctx, `
+			UPDATE projects SET next_ticket_num = next_ticket_num + 1
+			WHERE id = $1 RETURNING next_ticket_num - 1`, in.ProjectID).Scan(&number); err != nil {
+		return domain.Ticket{}, fmt.Errorf("allocate ticket number: %w", notFound(err))
+	}
+
+	var id int64
+	err = tx.QueryRow(ctx, `
+			INSERT INTO tickets (org_id, project_id, number, type, title, description, priority,
+			                     status_id, assignee_id, reporter_id, parent_id, points,
+			                     due_date, component_id, rank, dedupe_key, resolved_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
+			        (SELECT COALESCE(max(rank), 0) + $15 FROM tickets WHERE project_id = $2),
+			        NULLIF($16, ''),
+			        CASE WHEN (SELECT category FROM statuses WHERE id = $8) = 'done' THEN now() END)
+			RETURNING id`,
+		in.OrgID, in.ProjectID, number, in.Type, in.Title, description, in.Priority,
+		statusID, in.AssigneeID, in.ActorID, parentID, in.Points, due, in.ComponentID, domain.RankGap, in.DedupeKey).Scan(&id)
+	if err != nil {
+		return domain.Ticket{}, fmt.Errorf("insert ticket: %w", err)
+	}
+	for _, l := range in.Labels {
+		if _, err := tx.Exec(ctx, `INSERT INTO ticket_labels (ticket_id, label) VALUES ($1, $2)`, id, l); err != nil {
+			return domain.Ticket{}, fmt.Errorf("insert label: %w", err)
+		}
+	}
+	for i, text := range checklist {
+		if _, err := tx.Exec(ctx,
+			`INSERT INTO ticket_checklist_items (ticket_id, position, text) VALUES ($1, $2, $3)`,
+			id, i, text); err != nil {
+			return domain.Ticket{}, fmt.Errorf("insert checklist item: %w", err)
+		}
+	}
+	if _, err := tx.Exec(ctx, `
+			INSERT INTO ticket_events (ticket_id, actor_id, type, new_value) VALUES ($1, $2, $3, $4)`,
+		id, in.ActorID, domain.EventCreated, in.Title); err != nil {
+		return domain.Ticket{}, fmt.Errorf("insert created event: %w", err)
+	}
+	// The initial status is recorded as a transition from nothing so that
+	// time-in-status and flow metrics see the ticket's whole life.
+	if _, err := tx.Exec(ctx, `
+			INSERT INTO ticket_events (ticket_id, actor_id, type, to_status_id) VALUES ($1, $2, $3, $4)`,
+		id, in.ActorID, domain.EventStatusChanged, statusID); err != nil {
+		return domain.Ticket{}, fmt.Errorf("insert initial status event: %w", err)
+	}
+	if in.AssigneeID != nil {
+		if err := notify(ctx, tx, in.OrgID, []notice{{UserID: *in.AssigneeID, TicketID: id, Type: domain.NotifyAssigned, ActorID: &in.ActorID}}); err != nil {
+			return domain.Ticket{}, err
+		}
+	}
+
+	created, err := scanTicket(tx.QueryRow(ctx, ticketSelect+` WHERE t.id = $1`, id))
+	return created, err
 }
 
 func parseDue(s *string) (*time.Time, error) {
@@ -522,6 +536,7 @@ func (s *Store) UpdateTicket(ctx context.Context, orgID, projectID, number, acto
 			scope  []fieldEvent // re-estimates of tickets in an active sprint (FR-64)
 			// due dates moved later (FR-50)
 			deferred []fieldEvent
+			notices  []notice
 		)
 		set := func(col string, v any) {
 			args = append(args, v)
@@ -562,6 +577,9 @@ func (s *Store) UpdateTicket(ctx context.Context, orgID, projectID, number, acto
 			if !sameID(cur.Assignee, nv) {
 				set("assignee_id", nv)
 				events = append(events, fieldEvent{"assignee", idText(cur.Assignee), idPtrText(nv)})
+				if nv != nil {
+					notices = append(notices, notice{UserID: *nv, TicketID: cur.ID, Type: domain.NotifyAssigned, ActorID: &actorID})
+				}
 			}
 		}
 
@@ -679,6 +697,10 @@ func (s *Store) UpdateTicket(ctx context.Context, orgID, projectID, number, acto
 				cur.ID, actorID, domain.EventFieldChanged, e.field, e.old, e.new); err != nil {
 				return fmt.Errorf("insert event: %w", err)
 			}
+		}
+
+		if err := notify(ctx, tx, orgID, notices); err != nil {
+			return err
 		}
 
 		for _, e := range deferred {
@@ -893,9 +915,12 @@ func (s *Store) DeleteTicket(ctx context.Context, projectID, number int64) error
 func (s *Store) AddComment(ctx context.Context, projectID, number, authorID int64, body string) (domain.Comment, error) {
 	var c domain.Comment
 	err := s.inTx(ctx, func(tx txn) error {
-		var ticketID int64
-		if err := tx.QueryRow(ctx,
-			`SELECT id FROM tickets WHERE project_id = $1 AND number = $2`, projectID, number).Scan(&ticketID); err != nil {
+		var ticketID, orgID int64
+		var assignee, reporter *int64
+		if err := tx.QueryRow(ctx, `
+			SELECT t.id, p.org_id, t.assignee_id, t.reporter_id
+			FROM tickets t JOIN projects p ON p.id = t.project_id
+			WHERE t.project_id = $1 AND t.number = $2`, projectID, number).Scan(&ticketID, &orgID, &assignee, &reporter); err != nil {
 			return notFound(err)
 		}
 		err := tx.QueryRow(ctx, `
@@ -912,7 +937,11 @@ func (s *Store) AddComment(ctx context.Context, projectID, number, authorID int6
 			ticketID, authorID, domain.EventCommentAdded); err != nil {
 			return fmt.Errorf("insert comment event: %w", err)
 		}
-		return nil
+		ns, err := commentNotices(ctx, tx, orgID, ticketID, authorID, assignee, reporter, body)
+		if err != nil {
+			return err
+		}
+		return notify(ctx, tx, orgID, ns)
 	})
 	if err != nil {
 		return domain.Comment{}, err
