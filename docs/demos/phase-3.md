@@ -112,23 +112,23 @@ curl -b jar -H 'Content-Type: application/json' -d '{"sprint_id": <id>}' localho
 
 | Check | Requirement | Pass? |
 |-------|-------------|-------|
-| The Backlog tab of a scrum board is a ranked list; dragging reorders it, by pointer and by keyboard, and the order persists | FR-21 | |
-| Ranking never changes a ticket's ETag, and survives running out of room between neighbors (renumbered automatically) | FR-21 | |
-| Sprints can be created, edited, and deleted (planned only; their tickets return to the backlog); names are unique | FR-22 | |
-| Tickets move between the backlog and sprints by drag, by the *Move to* menu, and from the ticket page | FR-23 | |
-| A sprint starts only with an end date and only if none is active; starting freezes its commitment | FR-22, FR-23 | |
-| Completing a sprint sends unfinished tickets to the backlog, a planned sprint, or a new sprint; finished tickets stay with it; every move is in history | FR-24 | |
-| A finished ticket with unfinished sub-tasks blocks completion, with a clear message | FR-54 | |
-| Completing, starting, creating, editing, and deleting sprints need maintainer; ranking and moving need contributor; viewers are read-only | FR-54, FR-65 | |
-| Story points are estimated in place on the backlog and on the ticket | FR-25 | |
-| The scrum board shows only the active sprint's tickets, with a sprint header; it is empty and explains itself with no sprint running | FR-26 | |
-| Adding, removing, or re-estimating a ticket in a running sprint is allowed, recorded, and flagged on the ticket, the board, and the sprint (count and points) | FR-64 | |
-| Restoring an estimate or re-adding a removed ticket clears the flag; completed sprints keep their scope numbers | FR-64 | |
-| The epic panel shows each epic's progress and filters the backlog | FR-56 | |
-| A scrum project is chosen on creation; a scrum board can be added to any project | FR-26 | |
-| An upgraded Phase 2 database keeps every ticket, ranked in creation order | migration | |
-| `make demo-smoke` passes (90 checks) | plan: demo gate | |
-| CI green, including the demo job | plan: Phase 3 exit | |
+| The Backlog tab of a scrum board is a ranked list; dragging reorders it, by pointer and by keyboard, and the order persists | FR-21 | Y |
+| Ranking never changes a ticket's ETag, and survives running out of room between neighbors (renumbered automatically) | FR-21 | Y |
+| Sprints can be created, edited, and deleted (planned only; their tickets return to the backlog); names are unique | FR-22 | Y |
+| Tickets move between the backlog and sprints by drag, by the *Move to* menu, and from the ticket page | FR-23 | Y |
+| A sprint starts only with an end date and only if none is active; starting freezes its commitment | FR-22, FR-23 | Y |
+| Completing a sprint sends unfinished tickets to the backlog, a planned sprint, or a new sprint; finished tickets stay with it; every move is in history | FR-24 | Y |
+| A finished ticket with unfinished sub-tasks blocks completion, with a clear message | FR-54 | Y |
+| Completing, starting, creating, editing, and deleting sprints need maintainer; ranking and moving need contributor; viewers are read-only | FR-54, FR-65 | Y |
+| Story points are estimated in place on the backlog and on the ticket | FR-25 | Y |
+| The scrum board shows only the active sprint's tickets, with a sprint header; it is empty and explains itself with no sprint running | FR-26 | Y |
+| Adding, removing, or re-estimating a ticket in a running sprint is allowed, recorded, and flagged on the ticket, the board, and the sprint (count and points) | FR-64 | Y |
+| Restoring an estimate or re-adding a removed ticket clears the flag; completed sprints keep their scope numbers | FR-64 | Y |
+| The epic panel shows each epic's progress and filters the backlog | FR-56 | Y |
+| A scrum project is chosen on creation; a scrum board can be added to any project | FR-26 | Y |
+| An upgraded Phase 2 database keeps every ticket, ranked in creation order | migration | Y |
+| `make demo-smoke` passes (90 checks) | plan: demo gate | Y |
+| CI green, including the demo job | plan: Phase 3 exit | Y |
 
 ## Known limitations
 
