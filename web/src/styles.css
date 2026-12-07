@@ -344,3 +344,68 @@ a.plain-link:hover, a.plain-link:focus-visible { text-decoration: underline; }
 
 .plan-scope { min-width: 0; text-align: right; }
 .plan-scope .scope-badge { margin-left: 0; }
+
+/* ---- reports ---- */
+:root {
+  --c0: #2f6fdb; --c1: #d9730d; --c2: #1a8f4c; --c3: #8a4fd6; --c4: #0f8f9c; --c5: #8a93a0;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --c0: #6ea3ff; --c1: #ffa24d; --c2: #55d68e; --c3: #b88cf0; --c4: #4fd0dd; --c5: #9aa3b0; }
+}
+.tone-0 { --tone: var(--c0); } .tone-1 { --tone: var(--c1); } .tone-2 { --tone: var(--c2); }
+.tone-3 { --tone: var(--c3); } .tone-4 { --tone: var(--c4); } .tone-5 { --tone: var(--c5); }
+.chart { width: 100%; margin: 0.4rem 0; }
+.chart svg { display: block; max-width: 100%; }
+.chart text { fill: var(--muted); font-size: 11px; }
+.chart .axis-title { font-size: 11px; }
+.chart .grid { stroke: var(--border); stroke-width: 1; }
+.chart .stroke, .legend .stroke { stroke: var(--tone); }
+.chart .fill { fill: var(--tone); }
+.chart .area { fill-opacity: 0.85; stroke: var(--card); stroke-width: 1; }
+.chart .band { fill-opacity: 0.18; }
+.chart .dot { fill-opacity: 0.8; stroke: var(--card); stroke-width: 1; }
+.legend { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; list-style: none; margin: 0 0 0.5rem; padding: 0; font-size: 0.85rem; color: var(--muted); }
+.legend li { display: flex; align-items: center; gap: 0.35rem; }
+.report { margin-bottom: 2rem; }
+.report-filters .row { align-items: flex-end; gap: 1rem; flex-wrap: wrap; }
+.report-filters .presets { display: flex; gap: 0.35rem; flex-wrap: wrap; }
+.report-filters .presets button { min-height: 0; padding: 0.3rem 0.6rem; }
+fieldset.checks { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; align-items: center; }
+fieldset.checks legend { padding: 0; font-size: 0.85rem; font-weight: 600; width: 100%; }
+.checks label { display: inline-flex; align-items: center; gap: 0.25rem; }
+.small { font-size: 0.85rem; }
+.stats { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 0.5rem 0; }
+.stats > div { background: var(--card); border: 1px solid var(--border); border-radius: 6px; padding: 0.4rem 0.8rem; min-width: 8rem; }
+.stats dt { font-size: 0.78rem; color: var(--muted); }
+.stats dd { margin: 0; font-size: 1.15rem; font-weight: 600; }
+.callout { background: var(--card); border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 4px; padding: 0.5rem 0.8rem; }
+.callout.bottleneck-note { border-left-color: var(--warn); background: var(--warn-bg); }
+.empty-report { color: var(--muted); border: 1px dashed var(--border); border-radius: 6px; padding: 1rem; text-align: center; }
+.data-table { margin: 0.4rem 0 0.6rem; }
+.data-table summary { cursor: pointer; color: var(--accent); }
+.hbars { list-style: none; margin: 0.6rem 0; padding: 0; display: grid; gap: 0.35rem; }
+.hbars li { display: grid; grid-template-columns: minmax(7rem, 11rem) 1fr minmax(5rem, 8rem); gap: 0.6rem; align-items: center; }
+.hbars li.bottleneck .hb-name { font-weight: 700; }
+.hb-name { display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap; }
+.hb-track { background: var(--border); border-radius: 3px; height: 14px; overflow: hidden; display: block; }
+.hb-bar { display: block; height: 100%; background: var(--progress); }
+.hb-bar.cat-todo { background: var(--c5); } .hb-bar.cat-done { background: var(--done); }
+.hbars li.bottleneck .hb-bar { background: var(--c1); }
+.hb-value { text-align: right; font-variant-numeric: tabular-nums; }
+.label.warn { background: var(--warn-bg); color: var(--warn); }
+.sr-group { margin: 0.5rem 0; }
+.sr-group summary { cursor: pointer; padding: 0.2rem 0; }
+.oldest { padding-left: 1.2rem; }
+.epic-reports { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.5rem; }
+.epic-reports > li { background: var(--card); border: 1px solid var(--border); border-radius: 6px; padding: 0.5rem 0.8rem; }
+.epic-reports summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: 0.2rem 0.7rem; align-items: center; }
+.epic-bar { display: inline-block; width: 7rem; height: 8px; background: var(--border); border-radius: 4px; overflow: hidden; }
+.epic-bar > span { display: block; height: 100%; background: var(--done); }
+.cycle-statuses { margin-top: 1.2rem; }
+.cycle-statuses legend { font-weight: 600; padding: 0 0.3rem; }
+@media (max-width: 600px) {
+  .hbars li { grid-template-columns: 1fr; gap: 0.15rem; }
+  .hb-value { text-align: left; }
+}
+tbody th[scope="row"] { text-transform: none; font-weight: 600; letter-spacing: normal; font-size: inherit; }
+.subnav { flex-wrap: wrap; }

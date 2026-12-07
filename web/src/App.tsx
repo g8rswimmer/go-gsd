@@ -13,6 +13,7 @@ import { ComponentsSection } from "./pages/settings/ComponentsSection";
 import { SettingsLayout } from "./pages/settings/SettingsLayout";
 import { TemplatesSection } from "./pages/settings/TemplatesSection";
 import { WorkflowSection } from "./pages/settings/WorkflowSection";
+import { Reports } from "./pages/Reports";
 import { TicketPage } from "./pages/TicketPage";
 
 function Shell() {
@@ -33,6 +34,7 @@ function Shell() {
     <>
       <header className="topbar">
         <Link to="/" className="brand">go-gsd</Link>
+        <Link to="/reports">Reports</Link>
         <span className="spacer" />
         <span>{user.name}{user.role === "admin" && <span className="label">admin</span>}</span>
         <button className="secondary" onClick={() => void logout()}>Sign out</button>
@@ -43,7 +45,9 @@ function Shell() {
           <Route index element={<Board />} />
           <Route path="backlog" element={<Backlog />} />
           <Route path="tickets" element={<TicketList />} />
+          <Route path="reports" element={<Reports scoped />} />
         </Route>
+        <Route path="/reports" element={<Reports />} />
         <Route path="/p/:key/settings" element={<SettingsLayout />}>
           <Route index element={<Navigate to="access" replace />} />
           <Route path="access" element={<AccessSection />} />
