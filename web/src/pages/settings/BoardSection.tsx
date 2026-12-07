@@ -19,6 +19,7 @@ export function BoardSection() {
   const [selected, setSelected] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
+  const [newType, setNewType] = useState<"kanban" | "scrum">("kanban");
 
   if (boards.error) return <ErrorNote error={boards.error} />;
   if (!boards.data) return <p className="muted">Loading...</p>;
@@ -39,7 +40,7 @@ export function BoardSection() {
     e.preventDefault();
     setError(null);
     try {
-      const b = await api.createBoard(project.key, newName.trim());
+      const b = await api.createBoard(project.key, newName.trim(), newType);
       setNewName("");
       setSelected(b.id);
       reload();
@@ -59,7 +60,7 @@ export function BoardSection() {
       <div className="row">
         <Field label="Board">
           <select value={board.id} onChange={(e) => setSelected(Number(e.target.value))}>
-            {boards.data.map((b) => (<option key={b.id} value={b.id}>{b.name}</option>))}
+            {boards.data.map((b) => (<option key={b.id} value={b.id}>{b.name} ({b.type})</option>))}
           </select>
         </Field>
         {editable && <BoardName key={`${board.id}-${board.name}`} board={board} onRename={(name) => run(() => api.renameBoard(board.id, name))} />}
@@ -88,6 +89,12 @@ export function BoardSection() {
         <form onSubmit={create} className="row card">
           <Field label="New board">
             <input required maxLength={100} value={newName} onChange={(e) => setNewName(e.target.value)} />
+          </Field>
+          <Field label="Type">
+            <select value={newType} onChange={(e) => setNewType(e.target.value as "kanban" | "scrum")}>
+              <option value="kanban">Kanban (continuous flow)</option>
+              <option value="scrum">Scrum (shows the active sprint)</option>
+            </select>
           </Field>
           <button type="submit">Create board</button>
         </form>

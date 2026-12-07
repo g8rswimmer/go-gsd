@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import type { Category, Priority, StatusRef, UserRef } from "./api";
+import type { Category, Priority, StatusRef, TicketScope, UserRef } from "./api";
 
 export const errorMessage = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong");
 
@@ -283,4 +283,16 @@ export function DueBadge({ ticket }: { ticket: { due_date: string | null; status
   }
   const label = ticket.due_date === today ? "Due today" : `Due ${fmtDate(ticket.due_date)}`;
   return <span className={ticket.status.category === "done" ? "due done" : "due"}>{label}</span>;
+}
+
+/** Flags a ticket that joined its sprint after it started, or was re-estimated during it (FR-64). */
+export function ScopeBadge({ scope }: { scope: TicketScope | null }) {
+  if (!scope) return null;
+  const text = scope.kind === "added" ? "Added mid-sprint" : `Re-estimated${scope.from !== null ? ` from ${scope.from}` : ""}`;
+  return (
+    <span className="scope-badge" title="This changed after the sprint started">
+      <span aria-hidden="true">△ </span>
+      {text}
+    </span>
+  );
 }

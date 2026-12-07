@@ -10,13 +10,14 @@ export function Projects() {
   const navigate = useNavigate();
   const [key, setKey] = useState("");
   const [name, setName] = useState("");
+  const [method, setMethod] = useState<"kanban" | "scrum">("kanban");
   const [error, setError] = useState<string | null>(null);
 
   async function create(e: FormEvent) {
     e.preventDefault();
     setError(null);
     try {
-      const p = await api.createProject(key, name);
+      const p = await api.createProject(key, name, method);
       navigate(`/p/${p.key}`);
     } catch (err) {
       setError(errorMessage(err));
@@ -70,6 +71,17 @@ export function Projects() {
         <Field label="Name">
           <input required value={name} onChange={(e) => setName(e.target.value)} maxLength={100} />
         </Field>
+        <fieldset className="choices inline">
+          <legend>Way of working</legend>
+          <label className="check">
+            <input type="radio" name="method" checked={method === "kanban"} onChange={() => setMethod("kanban")} />
+            Kanban (continuous flow)
+          </label>
+          <label className="check">
+            <input type="radio" name="method" checked={method === "scrum"} onChange={() => setMethod("scrum")} />
+            Scrum (sprints)
+          </label>
+        </fieldset>
         <button type="submit">Create project</button>
       </form>
       <ErrorNote error={error} />
