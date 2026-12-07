@@ -199,11 +199,14 @@ func (s *Server) createBoard(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, err)
 		return
 	}
-	if req.Type != "" && req.Type != domain.BoardKanban {
-		problem(w, http.StatusBadRequest, "only kanban boards are available so far; scrum boards arrive with sprints")
+	if req.Type == "" {
+		req.Type = domain.BoardKanban
+	}
+	if req.Type != domain.BoardKanban && req.Type != domain.BoardScrum {
+		problem(w, http.StatusBadRequest, "type must be kanban or scrum")
 		return
 	}
-	b, err := s.Store.CreateBoard(r.Context(), s.OrgID, p.ID, strings.TrimSpace(req.Name))
+	b, err := s.Store.CreateBoard(r.Context(), s.OrgID, p.ID, strings.TrimSpace(req.Name), req.Type)
 	if errors.Is(err, store.ErrConflict) {
 		problem(w, http.StatusConflict, "a board with that name already exists")
 		return

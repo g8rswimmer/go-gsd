@@ -16,13 +16,14 @@ const (
 	DoneWindowDays = 14
 )
 
-// createDefaultBoard makes a Kanban board with one column per status except the
-// first (the backlog status, which the board's backlog view shows instead).
-func createDefaultBoard(ctx context.Context, q querier, orgID, projectID int64, name string) (int64, error) {
+// createDefaultBoard makes a board with one column per status. A kanban board
+// leaves out the first status (the backlog stage, which its backlog view shows
+// instead); a scrum board shows every status, since its backlog is not a stage.
+func createDefaultBoard(ctx context.Context, q querier, orgID, projectID int64, name, kind string) (int64, error) {
 	var boardID int64
 	err := q.QueryRow(ctx, `
-		INSERT INTO boards (org_id, project_id, name, type) VALUES ($1, $2, $3, 'kanban') RETURNING id`,
-		orgID, projectID, name).Scan(&boardID)
+		INSERT INTO boards (org_id, project_id, name, type) VALUES ($1, $2, $3, $4) RETURNING id`,
+		orgID, projectID, name, kind).Scan(&boardID)
 	if isUnique(err) {
 		return 0, ErrConflict
 	}
@@ -33,14 +34,15 @@ func createDefaultBoard(ctx context.Context, q querier, orgID, projectID int64, 
 	if err != nil {
 		return 0, err
 	}
+	position := 0
 	for i, st := range wf.Statuses {
-		if i == 0 {
+		if i == 0 && kind == domain.BoardKanban {
 			continue
 		}
 		var colID int64
 		if err := q.QueryRow(ctx,
 			`INSERT INTO board_columns (board_id, name, position) VALUES ($1, $2, $3) RETURNING id`,
-			boardID, st.Name, i-1).Scan(&colID); err != nil {
+			boardID, st.Name, position).Scan(&colID); err != nil {
 			return 0, fmt.Errorf("insert column: %w", err)
 		}
 		if _, err := q.Exec(ctx,
@@ -48,6 +50,7 @@ func createDefaultBoard(ctx context.Context, q querier, orgID, projectID int64, 
 			boardID, colID, st.ID); err != nil {
 			return 0, fmt.Errorf("map status: %w", err)
 		}
+		position++
 	}
 	return boardID, nil
 }
@@ -119,13 +122,13 @@ func (s *Store) ListBoards(ctx context.Context, orgID, projectID int64) ([]domai
 	return out, nil
 }
 
-// CreateBoard adds a Kanban board with the default columns. ErrConflict if the
-// project already has a board with that name.
-func (s *Store) CreateBoard(ctx context.Context, orgID, projectID int64, name string) (domain.Board, error) {
+// CreateBoard adds a board of the given kind (kanban or scrum) with the default
+// columns. ErrConflict if the project already has a board with that name.
+func (s *Store) CreateBoard(ctx context.Context, orgID, projectID int64, name, kind string) (domain.Board, error) {
 	var id int64
 	err := s.inTx(ctx, func(tx txn) error {
 		var err error
-		id, err = createDefaultBoard(ctx, tx, orgID, projectID, name)
+		id, err = createDefaultBoard(ctx, tx, orgID, projectID, name, kind)
 		return err
 	})
 	if err != nil {
@@ -307,10 +310,32 @@ func (s *Store) BoardView(ctx context.Context, orgID, boardID int64, f TicketFil
 		index[c.ID] = i
 	}
 
+	// A scrum board shows only the active sprint (FR-26); with none running it is empty.
+	scrum := board.Type == domain.BoardScrum
+	var sprintID *int64
+	if scrum {
+		active, err := activeSprint(ctx, s.pool, orgID, board.ProjectID)
+		if err != nil {
+			return view, err
+		}
+		view.Sprint = active
+		if err := s.pool.QueryRow(ctx, `
+			SELECT count(*) FROM tickets t
+			WHERE t.project_id = $1 AND t.sprint_id IS NULL AND t.resolved_at IS NULL AND t.type <> 'epic'`,
+			board.ProjectID).Scan(&view.BacklogCount); err != nil {
+			return view, fmt.Errorf("backlog count: %w", err)
+		}
+		if active == nil {
+			return view, nil
+		}
+		sprintID = &active.ID
+	}
+
 	rows, err := s.pool.Query(ctx, `
 		SELECT cs.column_id, count(*)
 		FROM tickets t JOIN column_statuses cs ON cs.status_id = t.status_id AND cs.board_id = $1
-		WHERE t.project_id = $2 GROUP BY cs.column_id`, boardID, board.ProjectID)
+		WHERE t.project_id = $2 AND ($3::bigint IS NULL OR t.sprint_id = $3)
+		GROUP BY cs.column_id`, boardID, board.ProjectID, sprintID)
 	if err != nil {
 		return view, fmt.Errorf("wip counts: %w", err)
 	}
@@ -333,20 +358,25 @@ func (s *Store) BoardView(ctx context.Context, orgID, boardID int64, f TicketFil
 		return view, err
 	}
 
-	if err := s.pool.QueryRow(ctx, `
-		SELECT count(*) FROM tickets t
-		WHERE t.project_id = $1
-		  AND NOT EXISTS (SELECT 1 FROM column_statuses cs WHERE cs.board_id = $2 AND cs.status_id = t.status_id)`,
-		board.ProjectID, boardID).Scan(&view.BacklogCount); err != nil {
-		return view, fmt.Errorf("backlog count: %w", err)
+	if !scrum {
+		if err := s.pool.QueryRow(ctx, `
+			SELECT count(*) FROM tickets t
+			WHERE t.project_id = $1
+			  AND NOT EXISTS (SELECT 1 FROM column_statuses cs WHERE cs.board_id = $2 AND cs.status_id = t.status_id)`,
+			board.ProjectID, boardID).Scan(&view.BacklogCount); err != nil {
+			return view, fmt.Errorf("backlog count: %w", err)
+		}
 	}
 
 	f.After, f.Limit = 0, 0
+	base := []string{"t.project_id = $2"}
+	if scrum {
+		f.SprintID = *sprintID // every ticket of the sprint shows, however long ago it finished
+	} else {
+		base = append(base, fmt.Sprintf("(s.category <> 'done' OR t.resolved_at > now() - interval '%d days')", DoneWindowDays))
+	}
 	conds, args := f.conditions([]any{boardID, board.ProjectID, BoardColumnCap})
-	where := append([]string{
-		"t.project_id = $2",
-		fmt.Sprintf("(s.category <> 'done' OR t.resolved_at > now() - interval '%d days')", DoneWindowDays),
-	}, conds...)
+	where := append(base, conds...)
 	q := `SELECT * FROM (SELECT ` + ticketCols + `, cs.column_id,
 	        row_number() OVER (PARTITION BY cs.column_id ORDER BY ` + priorityRank + `, t.updated_at DESC, t.id DESC) AS rn,
 	        count(*) OVER (PARTITION BY cs.column_id) AS total` +

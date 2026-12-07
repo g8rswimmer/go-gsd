@@ -51,8 +51,13 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 		Key    string `json:"key"`
 		Name   string `json:"name"`
 		TeamID *int64 `json:"team_id"`
+		Method string `json:"method"`
 	}
 	if !decode(w, r, &req) {
+		return
+	}
+	if req.Method != "" && req.Method != domain.BoardKanban && req.Method != domain.BoardScrum {
+		problem(w, http.StatusBadRequest, "method must be kanban or scrum")
 		return
 	}
 	if !domain.ValidProjectKey(req.Key) {
@@ -64,7 +69,7 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u := userFrom(r.Context())
-	p, err := s.Store.CreateProject(r.Context(), s.OrgID, req.Key, req.Name, req.TeamID, u.ID)
+	p, err := s.Store.CreateProject(r.Context(), s.OrgID, req.Key, req.Name, req.TeamID, u.ID, req.Method)
 	if errors.Is(err, store.ErrConflict) {
 		problem(w, http.StatusConflict, "a project with that key already exists")
 		return

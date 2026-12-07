@@ -15,9 +15,9 @@ func scanProject(r scanner) (domain.Project, error) {
 	return p, err
 }
 
-// CreateProject creates a project with the default workflow and makes creator
-// its project_admin, all in one transaction. ErrConflict if the key is taken.
-func (s *Store) CreateProject(ctx context.Context, orgID int64, key, name string, teamID *int64, creatorID int64) (domain.Project, error) {
+// CreateProject creates a project with the default workflow and a default board
+// (kanban, or scrum when method is "scrum"), and makes creator its project_admin, all in one transaction. ErrConflict if the key is taken.
+func (s *Store) CreateProject(ctx context.Context, orgID int64, key, name string, teamID *int64, creatorID int64, method string) (domain.Project, error) {
 	var p domain.Project
 	err := s.inTx(ctx, func(tx txn) error {
 		if teamID != nil {
@@ -49,14 +49,18 @@ func (s *Store) CreateProject(ctx context.Context, orgID int64, key, name string
 		}
 		// New workflows start flexible: every status can be reached from any
 		// other. Maintainers tighten this from the workflow editor.
-		for i, st := range domain.DefaultWorkflow {
+		for i, st := range domain.WorkflowFor(method) {
 			if _, err := tx.Exec(ctx,
 				`INSERT INTO statuses (workflow_id, name, category, position, is_global_target) VALUES ($1, $2, $3, $4, true)`,
 				workflowID, st.Name, st.Category, i); err != nil {
 				return fmt.Errorf("insert status: %w", err)
 			}
 		}
-		if _, err := createDefaultBoard(ctx, tx, orgID, p.ID, "Kanban board"); err != nil {
+		board, kind := "Kanban board", domain.BoardKanban
+		if method == domain.BoardScrum {
+			board, kind = "Sprint board", domain.BoardScrum
+		}
+		if _, err := createDefaultBoard(ctx, tx, orgID, p.ID, board, kind); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx,

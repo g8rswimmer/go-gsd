@@ -172,6 +172,52 @@ func TestRunLoadsDemoDataIdempotently(t *testing.T) {
 		}
 	}
 
+	// Phase 3: the scrum project has a closed sprint with real history, a planned
+	// sprint ready to start, and a ranked backlog.
+	app, err := st.ProjectByKey(ctx, orgID, "APP")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sprints, err := st.ListSprints(ctx, orgID, app.ID)
+	if err != nil || len(sprints) != 2 || sprints[0].Name != "Sprint 2" || sprints[1].Name != "Sprint 1" {
+		t.Fatalf("APP sprints = %+v (%v); want the planned one first, then the closed one", sprints, err)
+	}
+	next, done := sprints[0], sprints[1]
+	if next.State != domain.SprintPlanned || next.TicketCount != 4 || next.Points != 26 || next.EndsOn == nil {
+		t.Errorf("Sprint 2 = %+v; want a planned sprint with 4 tickets and 26 points, dated", next)
+	}
+	if done.State != domain.SprintClosed || *done.CommittedCount != 5 || *done.CommittedPoints != 20 ||
+		*done.CompletedCount != 4 || *done.CompletedPoints != 13 {
+		t.Errorf("Sprint 1 committed %d/%d, completed %d/%d; want 5/20 and 4/13", *done.CommittedCount, *done.CommittedPoints, *done.CompletedCount, *done.CompletedPoints)
+	}
+	if sc := done.Scope; sc.AddedCount != 1 || sc.AddedPoints != 3 || sc.RemovedCount != 0 || sc.ChangedCount != 1 || sc.ChangedDelta != 3 || !done.ScopeChanged {
+		t.Errorf("Sprint 1 scope = %+v; want one late addition (3 points) and one re-estimate (+3)", sc)
+	}
+	if done.CompletedAt == nil || time.Since(*done.CompletedAt) < 10*24*time.Hour {
+		t.Errorf("Sprint 1 completed %v; want it to be weeks ago", done.CompletedAt)
+	}
+	appBoards, err := st.ListBoards(ctx, orgID, app.ID)
+	if err != nil || len(appBoards) != 1 || appBoards[0].Type != domain.BoardScrum {
+		t.Fatalf("APP boards = %+v (%v)", appBoards, err)
+	}
+	plan, err := st.PlanningView(ctx, orgID, app.ID, store.TicketFilter{}, 0, nil)
+	if err != nil || plan.Backlog.Total != 7 || plan.Backlog.Points != 31 || len(plan.Sprints) != 1 {
+		t.Fatalf("APP planning: backlog %d tickets / %d points, %d sprints (%v); want 7 / 31 and just the planned one", plan.Backlog.Total, plan.Backlog.Points, len(plan.Sprints), err)
+	}
+	idle, err := st.BoardView(ctx, orgID, appBoards[0].ID, store.TicketFilter{})
+	if err != nil || idle.Sprint != nil || idle.BacklogCount != 7 {
+		t.Errorf("APP board with no active sprint: sprint %+v, backlog %d (%v)", idle.Sprint, idle.BacklogCount, err)
+	}
+	epics, err := st.ListEpics(ctx, app.ID)
+	if err != nil || len(epics) != 2 || epics[0].Title != "Onboarding" ||
+		epics[0].TotalCount != 4 || epics[0].DoneCount != 2 || epics[0].TotalPoints != 21 || epics[0].RemainingPoints != 13 {
+		t.Errorf("APP epics = %+v (%v)", epics, err)
+	}
+	lateTicket, err := st.GetTicket(ctx, app.ID, 7) // "Push token refresh" joined Sprint 1 late
+	if err != nil || lateTicket.Sprint == nil || lateTicket.ScopeChange == nil || lateTicket.ScopeChange.Kind != "added" {
+		t.Errorf("late ticket = sprint %+v, scope %+v (%v)", lateTicket.Sprint, lateTicket.ScopeChange, err)
+	}
+
 	// WEB has a strict workflow: a backlog ticket cannot jump straight to Done.
 	wf, err := st.GetWorkflow(ctx, web.ID)
 	if err != nil {

@@ -403,7 +403,7 @@ func TestBoardConfiguration(t *testing.T) {
 		t.Fatalf("new board columns = %d", len(second.Columns))
 	}
 	owner.must(409, "POST", "/api/v1/projects/GSD/boards", map[string]any{"name": "review board"})
-	owner.must(400, "POST", "/api/v1/projects/GSD/boards", map[string]any{"name": "Sprint board", "type": "scrum"})
+	owner.must(400, "POST", "/api/v1/projects/GSD/boards", map[string]any{"name": "Odd board", "type": "waterfall"})
 	renamed := parse[domain.Board](t, owner.must(200, "PATCH", fmt.Sprintf("/api/v1/boards/%d", second.ID), map[string]any{"name": "QA board"}))
 	if renamed.Name != "QA board" {
 		t.Fatalf("renamed = %+v", renamed)
