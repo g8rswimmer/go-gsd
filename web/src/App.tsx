@@ -1,4 +1,5 @@
-import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router-dom";
+import { useEffect, useRef } from "react";
+import { BrowserRouter, Link, Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { AuthProvider, useAuth } from "./auth";
 import { Login } from "./pages/Login";
 import { Backlog } from "./pages/Backlog";
@@ -16,6 +17,15 @@ import { TicketPage } from "./pages/TicketPage";
 
 function Shell() {
   const { user, loading, logout } = useAuth();
+  const navigate = useNavigate();
+  // A different person signing in starts at the home page, not wherever the
+  // previous person left off. The same person signing back in keeps their place.
+  const lastUser = useRef<number | null>(null);
+  useEffect(() => {
+    if (!user) return;
+    if (lastUser.current !== null && lastUser.current !== user.id) navigate("/", { replace: true });
+    lastUser.current = user.id;
+  }, [user, navigate]);
   if (loading) return <main><p className="muted">Loading...</p></main>;
   if (!user) return <Login />;
 
