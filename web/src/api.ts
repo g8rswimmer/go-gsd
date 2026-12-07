@@ -205,6 +205,8 @@ export interface Board {
   project_key: string;
   name: string;
   type: "kanban" | "scrum";
+  /** Statuses whose first entry starts the cycle-time clock; empty means every in-progress status. */
+  cycle_time_status_ids: number[];
   columns: BoardColumn[];
 }
 export interface BoardColumnView extends BoardColumn {
@@ -234,6 +236,171 @@ export class ApiError extends Error {
   ) {
     super(message);
   }
+}
+
+
+// ---- reports ----
+
+export interface ReportRange {
+  from: string;
+  to: string;
+  projects: string[] | null;
+}
+export interface Summary {
+  count: number;
+  mean: number;
+  median: number;
+  p85: number;
+  min: number;
+  max: number;
+  std_dev: number;
+}
+export interface Sample {
+  key: string;
+  title: string;
+  type: string;
+  resolved_at: string;
+  days: number;
+  average: number;
+  lower: number;
+  upper: number;
+}
+export interface Distribution {
+  range: ReportRange;
+  samples: Sample[];
+  summary: Summary;
+  window: number;
+  excluded: number;
+  cycle_time_statuses?: string[];
+}
+export interface ThroughputBucket {
+  start: string;
+  end: string;
+  count: number;
+  points: number;
+}
+export interface FlowBucket {
+  start: string;
+  end: string;
+  created: number;
+  resolved: number;
+  diff: number;
+  cumulative: number;
+}
+export interface StatusTime {
+  status: string;
+  category: Category;
+  visits: number;
+  total_days: number;
+  avg_days: number;
+  bottleneck: boolean;
+}
+export interface TimeInStatus {
+  range: ReportRange;
+  min_visits: number;
+  bottleneck: string | null;
+  statuses: StatusTime[];
+}
+export interface Cfd {
+  range: ReportRange;
+  dates: string[];
+  series: { status: string; category: Category; counts: number[] }[];
+}
+export interface AgeReport {
+  count: number;
+  mean_days: number;
+  median_days: number;
+  by_status: { status: string; count: number; avg_days: number; max_days: number }[];
+  oldest: { key: string; title: string; status: string; days: number }[];
+}
+export interface WorkloadRow {
+  assignee_id: number | null;
+  name: string;
+  open: number;
+  in_progress: number;
+  open_points: number;
+  unestimated: number;
+}
+export interface CompletionRow {
+  group: string;
+  due: number;
+  on_time: number;
+  late: number;
+  overdue: number;
+  upcoming: number;
+  rate: number | null;
+  deferrals: number;
+}
+export interface Deferral {
+  key: string;
+  title: string;
+  field: "due_date" | "sprint";
+  from: string;
+  to: string;
+  at: string;
+  actor: string;
+}
+export interface VelocityRow {
+  sprint_id: number;
+  name: string;
+  starts_on: string | null;
+  ends_on: string | null;
+  completed_at: string;
+  committed_points: number;
+  completed_points: number;
+  committed_count: number;
+  completed_count: number;
+  trailing_average: number;
+}
+export interface SprintDay {
+  date: string;
+  scope: number;
+  completed: number;
+  remaining: number;
+  ideal: number | null;
+}
+export interface SprintReportTicket {
+  key: string;
+  title: string;
+  type: string;
+  status: string;
+  points: number | null;
+  committed: boolean;
+}
+export interface SprintReport {
+  sprint: Sprint;
+  completed: SprintReportTicket[];
+  pushed_back: SprintReportTicket[];
+  added: SprintReportTicket[];
+  removed: SprintReportTicket[];
+  completed_points: number;
+  pushed_back_points: number;
+  added_points: number;
+  removed_points: number;
+}
+export interface EpicReport extends EpicProgress {
+  children: { key: string; title: string; type: string; status: StatusRef; points: number | null; done: boolean; assignee: string; sprint: string }[];
+  by_status: { status: string; count: number; points: number }[];
+}
+
+/** The filter every report shares (FR-35). */
+export interface ReportFilter {
+  from: string;
+  to: string;
+  projects: string[];
+  team: string;
+  types: string[];
+}
+
+export function reportQuery(f: ReportFilter, extra: Record<string, string> = {}): string {
+  const q = new URLSearchParams();
+  if (f.from) q.set("from", f.from);
+  if (f.to) q.set("to", f.to);
+  for (const p of f.projects) q.append("project", p);
+  if (f.team) q.set("team", f.team);
+  for (const t of f.types) q.append("type", t);
+  for (const [k, v] of Object.entries(extra)) q.set(k, v);
+  return q.toString();
 }
 
 let onUnauthorized: () => void = () => {};
@@ -315,6 +482,13 @@ export const api = {
   completeSprint: (id: number, body: CompleteDestination) =>
     send<{ sprint: Sprint; destination: Sprint | null; carried_count: number }>("POST", `/sprints/${id}/complete`, body),
   epics: (key: string) => items<EpicProgress>(`/projects/${key}/epics`),
+  setCycleStatuses: (boardId: number, statusIds: number[]) =>
+    send<Board>("PUT", `/boards/${boardId}/cycle-time-statuses`, { status_ids: statusIds }),
+  report: <T>(name: string, f: ReportFilter, extra: Record<string, string> = {}) =>
+    get<T>(`/metrics/${name}?${reportQuery(f, extra)}`),
+  sprintProgress: (id: number) => get<{ sprint: Sprint; committed: number; days: SprintDay[] }>(`/sprints/${id}/progress`),
+  sprintReport: (id: number) => get<SprintReport>(`/sprints/${id}/report`),
+  epicReport: (key: string) => get<EpicReport>(`/tickets/${key}/epic-report`),
   rankTicket: (key: string, body: { sprint_id?: number | null; before?: string; after?: string }) =>
     send<Ticket>("POST", `/tickets/${key}/rank`, body),
   boardBacklog: (id: number, query: URLSearchParams) => get<TicketList>(`/boards/${id}/backlog?${query.toString()}`),

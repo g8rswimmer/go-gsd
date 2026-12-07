@@ -45,6 +45,7 @@ export function ProjectLayout() {
         <NavLink to={`/p/${p.key}`} end>Board</NavLink>
         <NavLink to={`/p/${p.key}/backlog`}>Backlog</NavLink>
         <NavLink to={`/p/${p.key}/tickets`}>All tickets</NavLink>
+        <NavLink to={`/p/${p.key}/reports`}>Reports</NavLink>
       </nav>
       {!canEdit(p) && (
         <p className="muted">You can view this project but not change it. Ask a project admin for access.</p>

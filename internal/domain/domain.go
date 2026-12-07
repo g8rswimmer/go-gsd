@@ -120,6 +120,11 @@ const (
 	// EventScopeChanged marks a change to an active sprint's scope (FR-64): a
 	// ticket added, removed, or re-estimated after the sprint started.
 	EventScopeChanged = "scope_changed"
+	// EventDeferred records a due date pushed later or unfinished work leaving a
+	// running sprint (FR-50). Field is "due_date" or "sprint". It feeds the
+	// deferral reports and is not shown in a ticket's history, where the same
+	// change already appears as a field change.
+	EventDeferred = "deferred"
 )
 
 // Sprint states.
@@ -460,6 +465,9 @@ type Board struct {
 	Name       string        `json:"name"`
 	Type       string        `json:"type"`
 	Columns    []BoardColumn `json:"columns"`
+	// CycleStatusIDs are the statuses that start the cycle-time clock (FR-55);
+	// empty means every in-progress-category status of the project.
+	CycleStatusIDs []int64 `json:"cycle_time_status_ids"`
 }
 
 // BoardColumnView is a column with its cards. WIPCount counts every ticket in

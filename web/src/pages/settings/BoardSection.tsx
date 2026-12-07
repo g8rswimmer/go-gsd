@@ -85,6 +85,7 @@ export function BoardSection() {
         editable={editable}
         onSaved={reload}
       />
+      <CycleStatuses key={`${board.id}-${board.cycle_time_status_ids.join(",")}`} board={board} workflow={workflow} editable={editable} onSaved={reload} />
       {editable && (
         <form onSubmit={create} className="row card">
           <Field label="New board">
@@ -255,5 +256,62 @@ function ColumnEditor({ board, workflow, editable, onSaved }: { board: Board; wo
       {saved && <p role="status" className="ok">Board saved. <Link to={`/p/${project.key}`}>Open the board</Link></p>}
       {editable && <button onClick={() => void save()}>Save board</button>}
     </>
+  );
+}
+
+/** Which stages start the cycle-time clock (FR-55). */
+function CycleStatuses({ board, workflow, editable, onSaved }: { board: Board; workflow: Workflow; editable: boolean; onSaved: () => void }) {
+  const defaults = workflow.statuses.filter((s) => s.category === "in_progress");
+  const [chosen, setChosen] = useState<number[]>(board.cycle_time_status_ids);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const usingDefault = chosen.length === 0;
+
+  async function save(ids: number[]) {
+    setError(null);
+    setSaved(false);
+    try {
+      await api.setCycleStatuses(board.id, ids);
+      setSaved(true);
+      onSaved();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  return (
+    <fieldset className="card cycle-statuses">
+      <legend>Cycle time</legend>
+      <p className="muted">
+        Cycle time runs from the first time a ticket enters one of these stages until it is done. By default that is every in-progress stage
+        ({defaults.map((s) => s.name).join(", ") || "none"}). Choose fewer to measure, say, only review.
+        The reports use the project&apos;s oldest board unless you pick another.
+      </p>
+      <div className="checks">
+        {workflow.statuses.map((s) => (
+          <label key={s.id}>
+            <input
+              type="checkbox"
+              disabled={!editable}
+              checked={chosen.includes(s.id)}
+              onChange={() => {
+                setSaved(false);
+                setChosen((c) => (c.includes(s.id) ? c.filter((x) => x !== s.id) : [...c, s.id]));
+              }}
+            />{" "}
+            <StatusBadge status={s} />
+          </label>
+        ))}
+      </div>
+      {usingDefault && <p className="muted small">Nothing ticked: the default applies.</p>}
+      <ErrorNote error={error} />
+      {saved && <p role="status" className="ok">Saved.</p>}
+      {editable && (
+        <div className="row">
+          <button type="button" onClick={() => void save(chosen)}>Save cycle-time stages</button>
+          {!usingDefault && <button type="button" className="secondary" onClick={() => { setChosen([]); void save([]); }}>Use the default</button>}
+        </div>
+      )}
+    </fieldset>
   );
 }

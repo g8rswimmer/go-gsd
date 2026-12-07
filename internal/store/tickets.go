@@ -520,6 +520,8 @@ func (s *Store) UpdateTicket(ctx context.Context, orgID, projectID, number, acto
 			args   []any
 			events []fieldEvent
 			scope  []fieldEvent // re-estimates of tickets in an active sprint (FR-64)
+			// due dates moved later (FR-50)
+			deferred []fieldEvent
 		)
 		set := func(col string, v any) {
 			args = append(args, v)
@@ -615,6 +617,11 @@ func (s *Store) UpdateTicket(ctx context.Context, orgID, projectID, number, acto
 			if !sameKey(cur.DueDate, nv) {
 				set("due_date", due)
 				events = append(events, fieldEvent{"due_date", keyText(cur.DueDate), keyText(nv)})
+				// ISO dates sort as text: a later date is a deferral. Setting a first
+				// due date or clearing one is not.
+				if cur.DueDate != nil && nv != nil && *nv > *cur.DueDate {
+					deferred = append(deferred, fieldEvent{"due_date", *cur.DueDate, *nv})
+				}
 			}
 		}
 
@@ -674,6 +681,12 @@ func (s *Store) UpdateTicket(ctx context.Context, orgID, projectID, number, acto
 			}
 		}
 
+		for _, e := range deferred {
+			if err := deferralEvent(ctx, tx, cur.ID, actorID, 0, e.field, e.old, e.new); err != nil {
+				return err
+			}
+		}
+
 		for _, e := range scope {
 			if err := scopeEvent(ctx, tx, cur.ID, actorID, cur.Sprint.ID, e.field, e.old, e.new); err != nil {
 				return err
@@ -690,6 +703,20 @@ func (s *Store) UpdateTicket(ctx context.Context, orgID, projectID, number, acto
 }
 
 type fieldEvent struct{ field, old, new string }
+
+// deferralEvent records that planned work slipped (FR-50). sprintID is 0 when
+// the deferral is not about a sprint.
+func deferralEvent(ctx context.Context, q querier, ticketID, actorID, sprintID int64, field, old, new string) error {
+	var sprint *int64
+	if sprintID != 0 {
+		sprint = &sprintID
+	}
+	_, err := q.Exec(ctx, `
+		INSERT INTO ticket_events (ticket_id, actor_id, type, field, old_value, new_value, sprint_id)
+		VALUES ($1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, ''), $7)`,
+		ticketID, actorID, domain.EventDeferred, field, old, new, sprint)
+	return err
+}
 
 // scopeEvent records a change to an active sprint's scope in a ticket's history.
 func scopeEvent(ctx context.Context, q querier, ticketID, actorID, sprintID int64, field, old, new string) error {
@@ -926,7 +953,9 @@ func (s *Store) ListEvents(ctx context.Context, projectID, number int64) ([]doma
 		JOIN users u ON u.id = e.actor_id
 		LEFT JOIN statuses fs ON fs.id = e.from_status_id
 		LEFT JOIN statuses ts ON ts.id = e.to_status_id
-		WHERE t.project_id = $1 AND t.number = $2 ORDER BY e.id`, projectID, number)
+		WHERE t.project_id = $1 AND t.number = $2
+		  AND e.type <> 'deferred' -- report data: the change itself is already here as a field change
+		ORDER BY e.id`, projectID, number)
 	if err != nil {
 		return nil, fmt.Errorf("list events: %w", err)
 	}
@@ -978,4 +1007,98 @@ func (s *Store) ShiftTicketHistory(ctx context.Context, projectID, number int64,
 		}
 		return nil
 	})
+}
+
+// StampTicket gives a ticket an exact history, for the seed and for tests (a
+// real transition would stamp "now"). created is when it was created; moves
+// holds one time per status event, in order, the first being the creation
+// itself. A resolved ticket's resolved_at becomes its last move. Every other
+// event (a sprint change, a comment, a checklist tick) is placed a minute after
+// the event before it, and comments a minute after the last move, so the
+// history reads in order.
+func (s *Store) StampTicket(ctx context.Context, projectID, number int64, created time.Time, moves []time.Time) error {
+	return s.inTx(ctx, func(tx txn) error {
+		var id int64
+		if err := tx.QueryRow(ctx,
+			`SELECT id FROM tickets WHERE project_id = $1 AND number = $2`, projectID, number).Scan(&id); err != nil {
+			return notFound(err)
+		}
+		rows, err := tx.Query(ctx, `SELECT id, type FROM ticket_events WHERE ticket_id = $1 ORDER BY id`, id)
+		if err != nil {
+			return err
+		}
+		type ev struct {
+			id  int64
+			typ string
+		}
+		var evs []ev
+		statusEvents := 0
+		for rows.Next() {
+			var e ev
+			if err := rows.Scan(&e.id, &e.typ); err != nil {
+				rows.Close()
+				return err
+			}
+			if e.typ == domain.EventStatusChanged {
+				statusEvents++
+			}
+			evs = append(evs, e)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if statusEvents != len(moves) {
+			return fmt.Errorf("stamp ticket: %d status events but %d times", statusEvents, len(moves))
+		}
+		i, prev := 0, created
+		for _, e := range evs {
+			at := prev.Add(time.Minute)
+			switch e.typ {
+			case domain.EventCreated:
+				at = created
+			case domain.EventStatusChanged:
+				at = moves[i]
+				i++
+			}
+			if _, err := tx.Exec(ctx, `UPDATE ticket_events SET at = $2 WHERE id = $1`, e.id, at); err != nil {
+				return err
+			}
+			prev = at
+		}
+		last := created
+		if len(moves) > 0 {
+			last = moves[len(moves)-1]
+		}
+		if _, err := tx.Exec(ctx, `UPDATE comments SET created_at = $2::timestamptz + interval '1 minute' WHERE ticket_id = $1`, id, last); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `
+			UPDATE tickets SET created_at = $2, updated_at = $3::timestamptz,
+			                   resolved_at = CASE WHEN resolved_at IS NOT NULL THEN $3::timestamptz END
+			WHERE id = $1`, id, created, last)
+		return err
+	})
+}
+
+// SpreadTicketHistory re-times a ticket so its last status event is at last
+// and each earlier one is gap before the next. Like StampTicket it is for the
+// seed, when only the shape of the history matters, not exact times.
+func (s *Store) SpreadTicketHistory(ctx context.Context, projectID, number int64, last time.Time, gap time.Duration) error {
+	var n int
+	err := s.pool.QueryRow(ctx, `
+		SELECT count(*) FROM ticket_events e JOIN tickets t ON t.id = e.ticket_id
+		WHERE t.project_id = $1 AND t.number = $2 AND e.type = 'status_changed'`, projectID, number).Scan(&n)
+	if err != nil {
+		return err
+	}
+	moves := make([]time.Time, n)
+	for i := range moves {
+		moves[i] = last.Add(-time.Duration(n-1-i) * gap)
+	}
+	created := last
+	if n > 0 {
+		created = moves[0]
+	}
+	return s.StampTicket(ctx, projectID, number, created, moves)
 }

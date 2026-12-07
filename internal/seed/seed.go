@@ -188,6 +188,9 @@ func Run(ctx context.Context, st *store.Store, orgID int64, logger *slog.Logger)
 	if err := loadScrumDemo(ctx, st, orgID, teamID, id); err != nil {
 		return err
 	}
+	if err := loadPaymentsDemo(ctx, st, orgID, teamID, id); err != nil {
+		return err
+	}
 	if err := configureGSD(ctx, st, orgID, gsd, teamID, id); err != nil {
 		return err
 	}
@@ -220,7 +223,7 @@ func Run(ctx context.Context, st *store.Store, orgID int64, logger *slog.Logger)
 		}
 	}
 
-	logger.Info("demo data loaded", "users", len(users), "projects", 3, "password", DemoPassword)
+	logger.Info("demo data loaded", "users", len(users), "projects", 4, "password", DemoPassword)
 	return nil
 }
 
@@ -366,7 +369,10 @@ func loadTickets(ctx context.Context, st *store.Store, orgID int64, p domain.Pro
 			}
 		}
 		if sp.age > 0 {
-			if err := st.ShiftTicketHistory(ctx, p.ID, t.Number, time.Duration(sp.age)*24*time.Hour); err != nil {
+			// It entered its current stage age days ago, and each earlier stage two
+			// days before that, so finished work has a lead time worth reporting.
+			last := today.Add(-time.Duration(sp.age) * 24 * time.Hour)
+			if err := st.SpreadTicketHistory(ctx, p.ID, t.Number, last, 2*24*time.Hour); err != nil {
 				return err
 			}
 		}
@@ -527,12 +533,29 @@ func loadScrumDemo(ctx context.Context, st *store.Store, orgID int64, teamID fun
 			return err
 		}
 	}
-	// Give the closed sprint a past.
-	if err := st.ShiftSprintTimes(ctx, s1.ID, 15*24*time.Hour); err != nil {
+	// Give the closed sprint a past: it ran from 15 days ago until yesterday, a
+	// ticket joined late, and each ticket's stages took two days apiece.
+	mid := today.Truncate(24 * time.Hour)
+	at := func(day, hour int) time.Time { return mid.AddDate(0, 0, day).Add(time.Duration(hour) * time.Hour) }
+	done := at(-1, 7)
+	if err := st.StampSprint(ctx, s1.ID, store.SprintStamp{
+		StartedAt: at(-15, 8), EndsOn: mid.AddDate(0, 0, -1), CompletedAt: &done,
+		Added: map[int64]time.Time{made[6].ID: at(-10, 10)},
+	}); err != nil {
 		return err
 	}
-	for _, n := range []int{3, 4, 5, 6, 7, 8} {
-		if err := st.ShiftTicketHistory(ctx, app.ID, num(n), 14*24*time.Hour); err != nil {
+	for _, f := range []struct{ n, lastDay int }{{3, -8}, {4, -9}, {6, -9}, {7, -8}, {5, -12}, {8, -14}} {
+		if err := st.SpreadTicketHistory(ctx, app.ID, num(f.n), at(f.lastDay, 9), 2*24*time.Hour); err != nil {
+			return err
+		}
+	}
+	// Everything else was created over the weeks before.
+	for i, t := range made {
+		switch t.Number {
+		case num(3), num(4), num(5), num(6), num(7), num(8):
+			continue
+		}
+		if err := st.SpreadTicketHistory(ctx, app.ID, t.Number, at(-40+i, 9), 2*24*time.Hour); err != nil {
 			return err
 		}
 	}

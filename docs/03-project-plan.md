@@ -60,7 +60,7 @@ Gate steps: build tagged and image published, fresh `compose up` plus seed verif
 - Control chart with rolling average (FR-34, 59), burnup, sprint report (FR-57), created vs resolved / average age / workload (FR-58), epic report (FR-56)
 - Completion-rate and deferral reports (FR-49, 50)
 - **Exit:** velocity and bottleneck views match hand-computed fixtures
-- **Demo artifact:** `demo-phase-4` build; seed adds several weeks of event history across multiple closed sprints and a deliberate bottleneck (long time in Code Review); script covers each report and points out the bottleneck in the CFD and time-in-status views; the checklist compares displayed numbers with the hand-computed fixture values
+- **Demo artifact:** `demo-phase-4` build; seed adds several weeks of event history across multiple closed sprints and a deliberate bottleneck (long time in Code Review); script covers each report and points out the bottleneck in the CFD and time-in-status views; the checklist compares displayed numbers with the hand-computed fixture values; see `docs/demos/phase-4.md`
 
 ## Phase 5 - Integrations and notifications (2 weeks)
 - Job queue and workers

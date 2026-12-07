@@ -84,6 +84,26 @@ Defaults chosen where the requirements were silent. Reverse any you disagree wit
 | P32 | A sprint can start with no tickets; it needs an end date; the start date defaults to today; it may overrun its end date (the UI says "N days over"). | FR-22 |
 | P33 | New scrum projects are chosen on the Projects page ("Way of working"); a scrum board can also be added to any project from Settings, Board. | FR-26 |
 
+## Phase 4 implementation decisions (please review)
+
+Defaults chosen where the requirements were silent. Reverse any you disagree with.
+
+| # | Decision | Where |
+|---|----------|-------|
+| P34 | Reports are computed on demand by replaying ticket history in Go, not by SQL window queries or a rollup table. Fine at MVP scale; the rollup is the planned next step. | NFR, architecture 6 |
+| P35 | Days are UTC calendar days in every report, and the page says so. A per-org or per-project time zone is not built. | FR-35 |
+| P36 | Weekly buckets are seven-day runs ending on the range's end date, not Monday to Sunday, so a range always gives the same buckets. | FR-33 |
+| P37 | Cycle time starts at a ticket's **first** entry into a cycle-time status and ends at its latest resolution. Tickets resolved without ever entering one are left out and counted, not treated as zero. With no statuses configured, every in-progress-category status counts. | FR-29, FR-55 |
+| P38 | The cycle-time setting belongs to a board (maintainer). The reports use the project's oldest board unless a board is named; across projects, each project's own oldest board. | FR-55 |
+| P39 | The bottleneck is the in-progress status with the longest average time per visit among those entered at least three times. To Do and Done are never bottlenecks. | FR-32 |
+| P40 | The control chart's rolling average is centred, with a population standard-deviation band over the same window; the window is 20% of the points, odd, at least 5, never more than the points there are. | FR-34, FR-59 |
+| P41 | "Team" in filters and the completion report means the team that owns the ticket's component. Tickets with no owned component are "No team". | FR-35, FR-49 |
+| P42 | Epics are never counted in flow reports. Sub-tasks are counted as tickets. | FR-29 to 35 |
+| P43 | A deferral is a due date moved later, or unfinished work leaving a *running* sprint (including carry-over at completion). Setting, clearing, or advancing a due date, and rearranging planned sprints, are not. Existing history is not backfilled. | FR-50 |
+| P44 | Completion rate is on time / (on time + late + overdue): work not yet due is not counted against a team. | FR-49 |
+| P45 | Average age and workload are snapshots of now; the date range does not apply to them. | FR-58 |
+| P46 | Velocity is per project (a sprint belongs to one) and, without an explicit range, shows the latest twelve closed sprints. | FR-27 |
+
 ## Open
 
 None. All questions are resolved; the next step is review and commit.

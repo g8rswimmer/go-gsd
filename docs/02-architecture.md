@@ -52,7 +52,7 @@ internal/
   workflow/         statuses, transitions, categories
   board/            boards, columns, WIP limits, swimlanes
   sprint/           sprints, backlog ranking
-  metrics/          velocity, burndown, cycle/lead time, CFD
+  metrics/          cycle/lead time, throughput, CFD, velocity, burndown, completion (pure, tested on fixtures)
   integration/      github, slack, webhooks
   httpapi/          handlers, middleware, DTOs
   store/            SQL queries, migrations
@@ -125,6 +125,7 @@ Key points:
   auto_close_rules(id, org_id, project_id, trigger, action)
   boards += cycle_time_status_ids  statuses += is_global_target BOOL
   ```
+- **Phase 4 tables (implemented).** `board_cycle_statuses(board_id, status_id)` for the configurable cycle-time statuses (FR-55); the `deferred` event type and an index on `ticket_events(type, at)`. The planned `boards += cycle_time_status_ids` became this table. No other schema: every report is computed from `ticket_events`, `tickets`, and the sprint snapshot.
 - **Phase 3 tables (implemented).** `sprints`; `tickets.rank` (backfilled in creation order for existing tickets) and `tickets.sprint_id`; `sprint_tickets_snapshot`; `ticket_events.sprint_id` and the `scope_changed` event type. Sprints belong to a **project** (one backlog, one active sprint), not to a board: a scrum *board* is a view of the active sprint's tickets. Snapshot rows: `committed` (in the sprint when it started) with `points_at_start`; `added_at` for tickets that joined later; `removed_at` for tickets that left; and at completion `points_at_end` and `completed`. They are written when the sprint starts, when a ticket enters or leaves it while active, and when it completes, so later edits never rewrite a finished sprint. A closed sprint reads its points from `points_at_end`, an active one from the live tickets.
 - **Phase 2 tables (implemented).** `transitions`; `statuses.is_global_target`; `boards`/`board_columns`/`column_statuses`; `components(id, org_id, project_id, name, owner_team_id)`; `ticket_templates(project_id, type, body, checklist jsonb)`; `ticket_checklist_items(ticket_id, position, text, done)`; `saved_filters(id, org_id, project_id, owner_id, name, shared, params jsonb)`; `tickets.due_date` (a date, not an instant) and `tickets.component_id`. Saved filters hold the same query parameters the ticket list accepts, validated against a whitelist, and each is personal or shared with the project. The `boards += cycle_time_status_ids` and `tickets += dedupe_key, template_id, milestone_id` additions above are not built yet (they belong to later phases or are post-MVP). Templates are copied onto tickets, so no `template_id` is stored.
 - **Deferrals** are `ticket_events` of type `deferred` (due date moved later, removed from sprint or milestone), so deferral rates need no extra table.
@@ -160,25 +161,34 @@ New projects start flexible (every status is a global target). Upgraded Phase 1 
 
 ## 6. Metrics design
 
-All computed with SQL over `ticket_events` (plus caching if needed).
+**Implemented in Phase 4.** The calculations live in `internal/metrics`, pure functions of ticket histories (no database, no clock: callers pass `Now`), so each is tested against a small hand-computed fixture. `internal/store/metrics.go` loads the histories: every ticket matching the filter with its status moves (from `status_changed` events) and point changes (from `field_changed` events on `points`). The design note's original idea of doing it all in SQL was dropped for this: replaying events in Go is easier to test, and at MVP scale (thousands of tickets) a report is a few queries and a loop. If that slows, the next step is a nightly `metric_daily` rollup, not caching.
 
-| Metric | Definition |
-|--------|------------|
-| Lead time | `resolved_at - created_at` |
-| Cycle time | `resolved_at - first entry into an in_progress-category status` |
-| Time in status | Sum of intervals between consecutive status events, per status |
-| Velocity | Sum of `points_at_end` for tickets completed in the sprint, per closed sprint |
-| Burndown | For each day in the sprint: points of sprint tickets not yet in a done category at end of day (replay events) |
-| CFD | For each day: count of tickets per status (or category), via window over events |
-| Throughput | Count of tickets resolved per week |
-| Burnup | Per day: total sprint scope vs completed points |
-| Control chart | Cycle time per resolved ticket (over the board's cycle-time statuses); rolling average over a window of 20% of items (odd, min 5) and standard deviation band |
-| Created vs Resolved | Daily counts of created and resolved tickets, cumulative difference |
-| Average age | Mean age of unresolved tickets, by status or filter |
-| Completion rate | Done-by-due-date / due, per team and project; deferral count from `deferred` events |
-| Bottleneck flag | Status with highest average time-in-status or columns repeatedly at or over WIP limit |
+Conventions: days are **UTC** calendar days; durations are days to two places; **epics are never counted** (they contain work, they are not work); a ticket's **team** is the team that owns its component; buckets are **runs of seven days ending on the range's end date**, so a range always yields the same buckets.
 
-Sprint start/close snapshot rows (`sprint_tickets_snapshot`) freeze committed vs completed points so later edits don't rewrite history. If queries get slow, add a nightly `metric_daily` rollup table; avoid premature caching.
+| Metric | Definition as built |
+|--------|---------------------|
+| Lead time | `resolved_at - created_at`, for tickets resolved in the range. Also the "resolution time" report |
+| Cycle time | `resolved_at -` the ticket's **first entry into a cycle-time status**, for tickets resolved in the range. Tickets that were resolved without ever entering one are counted as `excluded`, not as zero. A reopened ticket uses its latest resolution |
+| Cycle-time statuses | Per board (`board_cycle_statuses`); none configured means every in-progress-category status. The reports use the project's oldest board unless `board_id` names another |
+| Time in status | Sum of the intervals between a ticket's status moves, per status name, clipped to the range and to now; per visit, a ticket re-entering a status counts again. A ticket still in a done status is not "in" it |
+| Bottleneck | The **in-progress** status with the highest average time per visit, among those entered at least 3 times (so one slow ticket is not a bottleneck). To Do is never one: it is waiting, not work in flight |
+| Velocity | Per closed sprint: committed points (snapshot at start) and completed points (`points_at_end` of tickets finished); trailing average over this sprint and the two before |
+| Burndown / burnup | For each UTC day of the sprint, replayed from history: points in scope, points whose ticket is in a done status, and the difference. Scope follows tickets added and removed (from the snapshot's `added_at`/`removed_at`) and re-estimates (a ticket's points at a moment: the latest change before it, else the first later change's old value, else current). The ideal line runs from the committed points at the start to zero at the end date |
+| CFD | For each day in the range, the number of tickets in each status (grouped by name, in workflow order) at the end of the day |
+| Throughput | Tickets (and their points) resolved per bucket |
+| Control chart | Cycle time per resolved ticket; rolling average over a window of 20% of the items (odd, at least 5, never more than there are), **centred** on each point and shorter at the ends, with a band of one population standard deviation of the same window |
+| Created vs resolved | Tickets created and resolved per bucket, the difference, and its running total |
+| Average age | Age of every unresolved ticket now, overall and by status; a snapshot, so the date range does not apply |
+| Workload | Open tickets, in-progress tickets, open points, and unestimated tickets per assignee now; a snapshot |
+| Completion rate | For tickets whose **due date falls in the range**: on time (resolved on or before the due date), late, overdue (open, past due), upcoming. Rate = on time / (on time + late + overdue), absent when nothing has come due. By team or project; deferral counts come from `deferred` events in the range |
+| Sprint report | From the start-of-sprint snapshot: completed, pushed back (not finished when the sprint closed), added after the start, removed. A running sprint reads the live tickets, a closed one its frozen outcome |
+| Epic report | Progress (done, points done and left, unestimated) and the epic's tickets by status |
+
+**Deferrals (FR-50)** are `ticket_events` of type `deferred`: a due date moved *later* (field `due_date`), or unfinished work leaving a *running* sprint (field `sprint`), including each ticket carried over when a sprint is completed. Setting or clearing a due date, moving it earlier, or rearranging a *planned* sprint is not a deferral. Milestones do not exist yet. Earlier history is not backfilled. Deferral events are report data: the ticket history endpoint leaves them out, since the same change is already there as a field change.
+
+**Seed and tests only:** `StampTicket`, `SpreadTicketHistory`, and `StampSprint` give tickets and sprints exact times (a real transition stamps "now"), which is how the demo gets eight weeks of history and the integration tests get exact fixtures.
+
+Sprint start/close snapshot rows (`sprint_tickets_snapshot`) freeze committed vs completed points so later edits don't rewrite history.
 
 ## 7. API (REST, `/api/v1`)
 
@@ -209,7 +219,11 @@ POST   /tickets/{key}/rank                 {sprint_id?, before? | after?}
 GET    /boards/{id}/planning               sprints with tickets + ranked backlog (scrum boards)
 GET    /projects/{key}/epics               epic progress
 -- later phases
-GET    /metrics/velocity|burndown|cycle-time|lead-time|cfd|time-in-status|throughput
+GET    /metrics/cycle-time|lead-time|throughput|time-in-status|cfd|created-vs-resolved|age|workload
+GET    /metrics/completion-rate|deferrals|velocity      (filters: project, team, type, from, to; velocity needs one project)
+GET    /sprints/{id}/progress | /sprints/{id}/report     (burndown + burnup days; sprint report)
+GET    /tickets/{key}/epic-report
+PUT    /boards/{id}/cycle-time-statuses                  (maintainer)
 POST   /integrations/github/webhook
 ```
 
