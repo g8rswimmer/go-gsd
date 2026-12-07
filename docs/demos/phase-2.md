@@ -133,29 +133,29 @@ curl -b jar -i -H 'Content-Type: application/json' -d '{"status_id": <WEB Done i
 
 | Check | Requirement | Pass? |
 |-------|-------------|-------|
-| Clicking a ticket on the board, backlog, or list opens it in a modal (URL carries `?ticket=`); editing and saving there updates the page behind it; Escape, ×, outside click, and Back all close it; unsaved edits ask before closing; 'Open as a page' goes to the full page; keyboard users can open it from a card's key link | FR-6 | |
-| Settings is a separate page with no project tabs and a 'Back to project' menu | FR-65 | |
-| The project opens on a Kanban board with one column per stage except Backlog, and a Backlog tab for the rest | FR-17, FR-61 | |
-| Dragging a card to another column moves the ticket, and the move is in its history | FR-17 | |
-| Cards can be moved and dropped with the keyboard, and moves are announced | NFR-6 | |
-| A column over its WIP limit is flagged with text and an icon; moving into it is still allowed | FR-18 | |
-| WIP counts ignore filters | FR-18 | |
-| Columns can be reordered, renamed, limited, and can group several stages; unmapped stages join the backlog | FR-17, FR-61 | |
-| Stages can be added, renamed, reordered, categorised, and deleted (when empty); names are unique ignoring case | FR-14, FR-15 | |
-| Allowed moves are configurable; forbidden moves are refused by the server (409) and blocked in the UI | FR-14 | |
-| A stage can be marked reachable from any stage | FR-52 | |
-| Moving into a done-category stage resolves a ticket; moving out reopens it; changing a stage's category fixes the tickets in it | FR-53 | |
-| Cards and the ticket page show how long a ticket has been in its stage; editing other fields does not reset it | FR-16 | |
-| Tickets have an optional due date; overdue open tickets are flagged on cards, lists, and the ticket page; resolved ones never are | FR-44 | |
-| Filters: search, assignee, type, label, status, component, team, epic, due, open/resolved; they apply to the list, board, and backlog | FR-11, FR-60 | |
-| Filters can be saved, personal or shared; anyone may keep personal ones, sharing needs contributor | FR-60 | |
-| Components name an owning team; a ticket's team follows its component | FR-43 | |
-| A template fills a new ticket's description and checklist; an edited description is kept; templates are copied, not linked | FR-48 | |
-| Checklist steps can be ticked, added, renamed, and removed, with history, and without making the ticket's ETag stale | FR-48 | |
-| Workflow, board, component, and template changes need maintainer or above; viewers and contributors see them read-only | FR-65 | |
-| An upgraded Phase 1 database keeps every ticket, allows any move, and gets a default board per project | migration | |
-| `make demo-smoke` passes (55 checks) | plan: demo gate | |
-| CI green, including the demo job | plan: Phase 2 exit | |
+| Clicking a ticket on the board, backlog, or list opens it in a modal (URL carries `?ticket=`); editing and saving there updates the page behind it; Escape, ×, outside click, and Back all close it; unsaved edits ask before closing; 'Open as a page' goes to the full page; keyboard users can open it from a card's key link | FR-6 | Y |
+| Settings is a separate page with no project tabs and a 'Back to project' menu | FR-65 | Y |
+| The project opens on a Kanban board with one column per stage except Backlog, and a Backlog tab for the rest | FR-17, FR-61 | Y |
+| Dragging a card to another column moves the ticket, and the move is in its history | FR-17 | Y |
+| Cards can be moved and dropped with the keyboard, and moves are announced | NFR-6 | Y |
+| A column over its WIP limit is flagged with text and an icon; moving into it is still allowed | FR-18 | Y |
+| WIP counts ignore filters | FR-18 | Y |
+| Columns can be reordered, renamed, limited, and can group several stages; unmapped stages join the backlog | FR-17, FR-61 | Y |
+| Stages can be added, renamed, reordered, categorised, and deleted (when empty); names are unique ignoring case | FR-14, FR-15 | Y |
+| Allowed moves are configurable; forbidden moves are refused by the server (409) and blocked in the UI | FR-14 | Y |
+| A stage can be marked reachable from any stage | FR-52 | Y |
+| Moving into a done-category stage resolves a ticket; moving out reopens it; changing a stage's category fixes the tickets in it | FR-53 | Y |
+| Cards and the ticket page show how long a ticket has been in its stage; editing other fields does not reset it | FR-16 | Y |
+| Tickets have an optional due date; overdue open tickets are flagged on cards, lists, and the ticket page; resolved ones never are | FR-44 | Y |
+| Filters: search, assignee, type, label, status, component, team, epic, due, open/resolved; they apply to the list, board, and backlog | FR-11, FR-60 | Y |
+| Filters can be saved, personal or shared; anyone may keep personal ones, sharing needs contributor | FR-60 | Y |
+| Components name an owning team; a ticket's team follows its component | FR-43 | Y |
+| A template fills a new ticket's description and checklist; an edited description is kept; templates are copied, not linked | FR-48 | Y |
+| Checklist steps can be ticked, added, renamed, and removed, with history, and without making the ticket's ETag stale | FR-48 | Y |
+| Workflow, board, component, and template changes need maintainer or above; viewers and contributors see them read-only | FR-65 | Y |
+| An upgraded Phase 1 database keeps every ticket, allows any move, and gets a default board per project | migration | Y |
+| `make demo-smoke` passes (55 checks) | plan: demo gate | Y |
+| CI green, including the demo job | plan: Phase 2 exit | Y |
 
 ## Known limitations
 
