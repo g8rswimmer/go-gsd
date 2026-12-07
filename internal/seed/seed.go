@@ -38,7 +38,8 @@ var users = []userSpec{
 	{ViewerEmail, "Dave Viewer", domain.RoleMember},
 }
 
-// ticketSpec describes one demo ticket. due is days from today (nil for none);
+// ticketSpec describes one demo ticket. due is days from today (nil for none; keep overdue ones at -3 or earlier so
+// a one-day gap between server and viewer time zones cannot change them);
 // age is how many days ago the ticket entered its current stage, so the board
 // has believable time-in-stage values; ticks is how many checklist steps are done.
 type ticketSpec struct {
@@ -79,7 +80,7 @@ var gsdTickets = []ticketSpec{
 		parent: 3, status: "To Do", component: "Web UI", age: 2},
 	{typ: domain.TypeStory, title: "Per-project permissions", desc: "Contributors, maintainers, and project admins; everyone else can view.",
 		priority: domain.PriorityHighest, assignee: AdminEmail, reporter: AdminEmail, points: pts(5), labels: []string{"auth"},
-		parent: 1, status: "QA/Testing", comment: "Ready for QA.", component: "API", due: days(-1), age: 3, ticks: 2},
+		parent: 1, status: "QA/Testing", comment: "Ready for QA.", component: "API", due: days(-3), age: 3, ticks: 2},
 	{typ: domain.TypeBug, title: "Session cookie not cleared on logout in Safari", desc: "Reproduces on Safari 17.",
 		priority: domain.PriorityHigh, assignee: ContributorEmail, reporter: ViewerEmail, labels: []string{"auth", "browser"},
 		status: "To Do", component: "Web UI", due: days(1), age: 4, ticks: 1},
@@ -95,7 +96,7 @@ var gsdTickets = []ticketSpec{
 		parent: 1, status: "Code Review", component: "Web UI", due: days(0), age: 1, ticks: 0},
 	{typ: domain.TypeStory, title: "Workflow editor", desc: "Add, rename, and reorder statuses; control which moves are allowed.",
 		priority: domain.PriorityHigh, assignee: MaintainerEmail, reporter: AdminEmail, points: pts(8), labels: []string{"workflow"},
-		parent: 1, status: "In Progress", component: "API", due: days(-2), age: 5, ticks: 1},
+		parent: 1, status: "In Progress", component: "API", due: days(-4), age: 5, ticks: 1},
 }
 
 var webTickets = []ticketSpec{
@@ -104,7 +105,7 @@ var webTickets = []ticketSpec{
 		status: "In Progress", component: "Marketing site", due: days(4), age: 3},
 	{typ: domain.TypeBug, title: "Footer links return 404", desc: "Found while checking the sitemap.",
 		priority: domain.PriorityHigh, assignee: ContributorEmail, reporter: ViewerEmail, labels: []string{"content"},
-		status: "Code Review", component: "Marketing site", due: days(-1), age: 2},
+		status: "Code Review", component: "Marketing site", due: days(-3), age: 2},
 	{typ: domain.TypeTask, title: "Add analytics", desc: "",
 		priority: domain.PriorityLow, reporter: MaintainerEmail, status: "Backlog", age: 15},
 	{typ: domain.TypeTask, title: "Update team photos", desc: "",

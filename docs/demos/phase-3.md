@@ -139,7 +139,7 @@ curl -b jar -H 'Content-Type: application/json' -d '{"sprint_id": <id>}' localho
 - **A sprint may run past its end date**: it shows "N days over" and nothing is forced.
 - **Ranking is one list per project.** Kanban boards order cards by priority and recency, not by rank.
 - **Sub-tasks are ranked and sprinted independently**; they do not follow their parent into a sprint automatically.
-- **Seeded due dates are relative to the server's UTC date**, while the page judges "overdue" by your local date. In the hours when the two dates differ, a ticket can look a day off ("Due today" instead of "Overdue"). Real due dates are plain calendar dates and are unaffected.
+- **Seeded due dates are relative to the server's UTC date**, while the page judges "today" by your local date. Overdue tickets are seeded at least 3 days late, so they read as overdue in any time zone; only the one ticket due *today* (GSD-11) can show as due a day earlier or later for a few hours. Real due dates are plain calendar dates and are unaffected.
 - **The seed only loads into an empty database**, and `make demo-smoke` leaves the scratch project `SMK` behind (see above).
 - **The UI has been exercised in headless Chrome during development** (about 200 checks across three scripted passes, including about 60 for the scrum flow: planning, drag by pointer and keyboard, starting, the sprint board, scope changes, completion, permissions, new scrum projects and boards, and 400px layouts), but there are no automated UI tests in the repo yet. Playwright end-to-end tests are planned; the steps above are the manual check.
 - The `demo-phase-3` tag and image are created at the gate, after the demo is run by someone other than the author.
