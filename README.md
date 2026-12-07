@@ -17,7 +17,7 @@ make lint
 
 Frontend dev server with hot reload: `cd web && npm run dev` (proxies API calls to :8080).
 
-Configuration is by environment variable; see [.env.example](.env.example).
+Configuration is by environment variable; see [.env.example](.env.example). The integrations are off until configured: `GSD_GITHUB_WEBHOOK_SECRET` switches on the GitHub webhook, and `GSD_SECRET_KEY` (`openssl rand -base64 32`) lets projects add outbound webhooks.
 
 ## Demo
 
@@ -26,6 +26,9 @@ make demo         # full stack from source with a clean database, on :8080
 make demo-seed    # demo organization: users, projects, tickets, history
 make demo-smoke   # scripted API checks against the running stack
 make demo-down    # stop and delete all demo data
+
+make demo-replay EVENT=pr-merged KEY=GSD-12   # send a recorded GitHub webhook, as GitHub would
+make demo-receiver                            # watch outbound webhooks arrive
 ```
 
 The seed only loads into an empty database. After upgrading, run `make demo-down` first so the new demo data (boards, sprints, eight weeks of ticket history for the reports) is created.

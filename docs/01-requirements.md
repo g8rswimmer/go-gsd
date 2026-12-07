@@ -100,8 +100,8 @@ Priority: **P0** = MVP must, **P1** = MVP should, **P2** = post-MVP.
 - FR-43 (P1) Component/ownership catalog: components map to owning teams; tickets with a component auto-assign to the owning team. *Implemented as: a ticket's team is the owning team of its component, always current (see 02-architecture.md, section 5).*
 - FR-44 (P0) Due dates on tickets; overdue indicator on cards and lists.
 - FR-45 (P2) Milestones ("waves"): a batch of tickets sharing one deadline, with completion tracking.
-- FR-46 (P1) Reminders and escalation for due and overdue tickets, throttled per user to avoid notification fatigue.
-- FR-47 (P1, **cut first**) Auto-close rules: a linked event (PR merged) closes a ticket; reopen if the condition regresses.
+- FR-46 (P1) Reminders and escalation for due and overdue tickets, throttled per user to avoid notification fatigue. *Implemented as: one digest per person per day (see 02-architecture.md, section 8).*
+- FR-47 (P1, **cut first**) Auto-close rules: a linked event (PR merged) closes a ticket; reopen if the condition regresses. *Implemented as: two options on a project's pull-request rules, "wait for every linked pull request" and "reopen when a new one opens" (see 02-architecture.md, section 8).*
 - FR-48 (P1) Ticket templates with checklists (guided steps) per ticket type.
 - FR-49 (P1) Completion-rate report by team and project (completed vs due, deferrals).
 - FR-50 (P1) Deferral tracking: changing a due date or moving a ticket out of a sprint/milestone records a deferral event.

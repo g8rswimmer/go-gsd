@@ -99,10 +99,16 @@ sprints(id, org_id, project_id, name, goal, state ENUM(planned,active,closed),
 sprint_tickets_snapshot(sprint_id, ticket_id, committed, points_at_start, added_at,
                         removed_at, points_at_end, completed)
 
-integrations(id, kind, config_json, secret_ref)
-ticket_external_links(ticket_id, kind, external_id, url, state)
-notifications(id, user_id, ticket_id, type, read_at, created_at)
-jobs(id, kind, payload, run_at, attempts, status)
+ticket_external_links(ticket_id, kind, external_id, repo, title, url, state, author)
+project_github_rules(project_id, on_opened_status_id, on_merged_status_id,
+                     close_when_all_merged, reopen_on_new_pr)
+webhook_endpoints(id, org_id, project_id, url, secret_enc, events[], active, since_event_id)
+webhook_deliveries(id, endpoint_id, event, ticket_event_id, payload, status, attempts, response_code, error)
+notifications(id, org_id, user_id, ticket_id, type, actor_id, data, read_at, created_at)
+reminder_log(ticket_id, due_date, kind, sent_at)
+intake_tokens(id, org_id, project_id, name, token_hash, created_by, last_used_at, revoked_at)
+jobs(id, kind, payload, run_at, attempts, max_attempts, status, locked_at, last_error)
+event_cursors(name, last_id)
 ```
 
 Key points:
@@ -125,6 +131,7 @@ Key points:
   auto_close_rules(id, org_id, project_id, trigger, action)
   boards += cycle_time_status_ids  statuses += is_global_target BOOL
   ```
+- **Phase 5 tables (implemented).** The block above. Other changes: `users.system` (accounts the system acts as: "GitHub" and "Intake API"; they appear in history but cannot sign in, and are left out of people pickers, notifications, and workload); `tickets.dedupe_key` and `tickets.occurrences` (intake API); the `linked` event type; the planned `integrations(kind, config_json)` table was not needed (see section 8). `auto_close_rules(trigger, action)` became two columns on `project_github_rules`.
 - **Phase 4 tables (implemented).** `board_cycle_statuses(board_id, status_id)` for the configurable cycle-time statuses (FR-55); the `deferred` event type and an index on `ticket_events(type, at)`. The planned `boards += cycle_time_status_ids` became this table. No other schema: every report is computed from `ticket_events`, `tickets`, and the sprint snapshot.
 - **Phase 3 tables (implemented).** `sprints`; `tickets.rank` (backfilled in creation order for existing tickets) and `tickets.sprint_id`; `sprint_tickets_snapshot`; `ticket_events.sprint_id` and the `scope_changed` event type. Sprints belong to a **project** (one backlog, one active sprint), not to a board: a scrum *board* is a view of the active sprint's tickets. Snapshot rows: `committed` (in the sprint when it started) with `points_at_start`; `added_at` for tickets that joined later; `removed_at` for tickets that left; and at completion `points_at_end` and `completed`. They are written when the sprint starts, when a ticket enters or leaves it while active, and when it completes, so later edits never rewrite a finished sprint. A closed sprint reads its points from `points_at_end`, an active one from the live tickets.
 - **Phase 2 tables (implemented).** `transitions`; `statuses.is_global_target`; `boards`/`board_columns`/`column_statuses`; `components(id, org_id, project_id, name, owner_team_id)`; `ticket_templates(project_id, type, body, checklist jsonb)`; `ticket_checklist_items(ticket_id, position, text, done)`; `saved_filters(id, org_id, project_id, owner_id, name, shared, params jsonb)`; `tickets.due_date` (a date, not an instant) and `tickets.component_id`. Saved filters hold the same query parameters the ticket list accepts, validated against a whitelist, and each is personal or shared with the project. The `boards += cycle_time_status_ids` and `tickets += dedupe_key, template_id, milestone_id` additions above are not built yet (they belong to later phases or are post-MVP). Templates are copied onto tickets, so no `template_id` is stored.
@@ -219,12 +226,20 @@ POST   /tickets/{key}/rank                 {sprint_id?, before? | after?}
 GET    /boards/{id}/planning               sprints with tickets + ranked backlog (scrum boards)
 GET    /projects/{key}/epics               epic progress
 -- later phases
+GET    /tickets/{key}/links                              branches, pull requests, commits linked to a ticket
+GET/PUT/DELETE /projects/{key}/integrations/github       pull-request rules (maintainer to change)
+GET/POST /projects/{key}/webhooks    PATCH/DELETE /webhooks/{id}    POST /webhooks/{id}/test
+GET    /webhooks/{id}/deliveries     POST /webhook-deliveries/{id}/redeliver          (project admin)
+GET/POST /projects/{key}/intake-tokens    DELETE /intake-tokens/{id}                  (project admin)
+GET    /notifications                POST /notifications/read-all    POST /notifications/{id}/read
+POST   /reminders/run                                    send reminders now (org admin)
+POST   /integrations/github/webhook                      public: authenticated by HMAC signature
+POST   /intake/tickets                                   public: authenticated by an intake token
 GET    /metrics/cycle-time|lead-time|throughput|time-in-status|cfd|created-vs-resolved|age|workload
 GET    /metrics/completion-rate|deferrals|velocity      (filters: project, team, type, from, to; velocity needs one project)
 GET    /sprints/{id}/progress | /sprints/{id}/report     (burndown + burnup days; sprint report)
 GET    /tickets/{key}/epic-report
 PUT    /boards/{id}/cycle-time-statuses                  (maintainer)
-POST   /integrations/github/webhook
 ```
 
 Permissions: reading is open to every signed-in user. Contributors write tickets, comments, checklists, and transitions, and rank tickets and move them between the backlog and sprints; maintainers also delete tickets, configure the workflow, boards, components, and templates, and create, edit, delete, start, and complete sprints; project admins also manage membership. Saved filters are personal preferences, so anyone may keep their own; sharing one with the project needs contributor.
@@ -233,15 +248,36 @@ Conventions: JSON, cursor pagination, RFC 7807 problem responses, optimistic con
 
 ## 8. Integrations
 
-- **GitHub**: GitHub App or webhook with HMAC verification. Parse ticket keys (`[A-Z]+-\d+`) from branch names, PR titles, and commit messages; store in `ticket_external_links`. Configurable rules map PR events to transitions.
-- **Slack**: out of MVP. A later Slack app would create tickets and post ticket updates, reusing the ticket event stream. Delivery would use to a channel on selected events, delivered by the job queue with retry and backoff.
-- **Generic webhooks**: signed outbound POSTs on ticket events.
+**Implemented in Phase 5.**
+
+**Background work.** `jobs` is a Postgres queue claimed with `FOR UPDATE SKIP LOCKED`, so any number of servers can run workers and each job runs once (a job whose worker died is taken over after five minutes). `internal/worker` runs in the server process (turn it off with `GSD_DISABLE_WORKER`). Jobs are scheduled against the *database's* clock, because they are claimed against it and the app server's may differ by milliseconds. A failed delivery waits 30s, 2m, 10m, 1h, 6h and is then failed for good; the delivery log records each try. Once a day the worker deletes finished jobs and delivery records older than two weeks.
+
+**Event fan-out.** Outbound webhooks are driven by the append-only `ticket_events`, read by a *tailer* from a cursor stored in `event_cursors`. No existing write path changed, an event is fanned out exactly once (one worker holds an advisory lock to read), and it works the same for events written by the API, the GitHub integration, or the seed. A new endpoint only receives events after it was created (`since_event_id`), never history. Events no endpoint wants still advance the cursor.
+
+**GitHub** (FR-36, FR-37, FR-47). `POST /integrations/github/webhook` is public and authenticated by the HMAC-SHA256 signature in `X-Hub-Signature-256`, verified in constant time against `GSD_GITHUB_WEBHOOK_SECRET` (the endpoint is off without it; the secret is never stored). Handled events: `pull_request`, `push`, `create`, `delete`, `ping`.
+- Ticket keys are found in the branch name, the pull request title and the first 2000 characters of its description, and commit messages, case-insensitively (`feature/gsd-42-login` names `GSD-42`) and only where the key is not glued to a longer word. A key that names no ticket is ignored. A delivery may touch at most 25 tickets, a push looks at 20 commits.
+- Each match becomes a row in `ticket_external_links` (kind `pull_request`, `branch`, or `commit`; state `open`, `draft`, `merged`, `closed`, `active`, `deleted`), written with a `linked` history event only when it is new or its state changed, so GitHub redelivering an event changes nothing.
+- A pull request's state comes from the payload (`state`, `merged`, `draft`), not from the action name, which makes the handling robust to actions we do not list.
+- **Rules** are per project and off until set: with none, links are only recorded. *Opened* (a draft does not count until marked ready) moves the ticket to the chosen status, but only **forward** in the workflow (an opened PR never pulls a ticket back from QA). *Merged* moves it to the chosen status. *Wait for all* (FR-47) holds the merge move until none of the ticket's other pull requests is open. *Reopen on a new PR* (FR-47) moves a ticket back to the "opened" status when a new pull request opens on a ticket the integration itself finished; a ticket a person finished stays finished (decided from who made the last status change). Every move goes through the same transition check as a person's, so a workflow that forbids it refuses it: the link is still recorded and the response says why.
+- The moves are made by the system account "GitHub", so history says who did it.
+
+**Outbound webhooks** (FR-39). Per project, project-admin managed. Each delivery is `POST`ed JSON with `X-GSD-Event`, `X-GSD-Delivery`, `X-GSD-Timestamp`, and `X-GSD-Signature: sha256=<hex HMAC-SHA256 of the body under the endpoint's secret>`. The secret is generated by the server, shown once, and stored encrypted (AES-256-GCM) under `GSD_SECRET_KEY`; endpoints cannot be created without a key. Events: `ticket.created`, `ticket.updated`, `ticket.status_changed`, `ticket.commented`, `ticket.scope_changed`, `ticket.linked`, plus `ping` for tests. A 2xx is success; redirects are not followed.
+
+**Notifications** (FR-40). Written in the same transaction as the change, so a notification exists exactly when its change does: *assigned* (on create or reassign, not to yourself), *mentioned* (`@name`, where name is the part of an email before the `@`, matched only if exactly one person has it), and *commented* (to the ticket's assignee and reporter, unless already told by a mention). System accounts are never notified. The UI polls an unread count every 30 seconds.
+
+**Reminders and escalation** (FR-46). The worker runs a pass at startup and every `GSD_REMINDER_INTERVAL` (an hour). A person is sent **one reminder digest a day** naming their tickets due today or tomorrow and tickets that have become overdue; a ticket is reminded about once per due date and kind. Tickets overdue `GSD_ESCALATE_AFTER_DAYS` (3) or more are **escalated once** to the project's maintainers and admins (the org admins if there are none), excluding the ticket's own assignee, in **one escalation digest a day** per person. Whatever a digest could not include (the person already had one today) waits for tomorrow's: that is the throttle against notification fatigue.
+
+**Intake API** (FR-42). `POST /intake/tickets` with `Authorization: Bearer gsdi_...`. A token belongs to one project and carries contributor-level rights there; only its SHA-256 is stored; it is shown once and can be revoked. Tickets are reported by the system account "Intake API". With a `dedupe_key`, a request matching an **open** ticket of that project is a repeat: `skip` (default) returns it, `group` also adds a comment and increments `occurrences`. Concurrent repeats are serialized by an advisory lock on the key, so exactly one creates a ticket. Once the first ticket is resolved the same key opens a new one.
+
+**Slack**: out of MVP. A later Slack app would create tickets and post ticket updates, reusing the ticket event stream and the same job queue and webhook delivery.
 
 ## 9. Security
 
 - RBAC: reads are open to all authenticated users; every mutation requires the matching project role (contributor < maintainer < project_admin) or org admin. The rules live in one place (`auth.Allowed`) and every mutating handler calls `Server.authorize` before touching data; integration tests assert the denial for each role on each mutating route. (A separate service layer was not introduced in Phase 1; revisit if non-HTTP entry points such as the intake API or webhooks need the same checks.)
 - Sessions: random 256-bit token in an HttpOnly, SameSite=Lax cookie (`Secure` via `GSD_COOKIE_SECURE`); only the SHA-256 of the token is stored; 7-day expiry. CSRF: SameSite=Lax plus rejection of state-changing requests whose `Origin` names another host. Passwords: argon2id (19 MiB, 2 iterations). Login errors are identical for unknown email and wrong password, with equalized timing. The Origin check compares against the request `Host`, so a reverse proxy must pass the original `Host` header through. Login rate limiting is planned for Phase 6.
-- Secrets (integration tokens) encrypted at rest with an app key from env.
+- Secrets: the GitHub webhook secret lives only in the environment. Outbound-webhook signing secrets are encrypted at rest (AES-256-GCM) with `GSD_SECRET_KEY` and shown once; intake tokens are stored only as SHA-256 hashes and shown once. Webhook URLs can carry tokens, so unlike other reads, listing them needs the project-admin role.
+- **Outbound webhooks cannot be aimed at the internal network** (SSRF). The check runs on the connection about to be made, after name resolution, so a hostname that resolves (or later changes) to a private, loopback, link-local (including cloud metadata), CGNAT, or multicast address is refused; redirects are not followed and proxies are ignored. `GSD_WEBHOOK_ALLOW_PRIVATE=true` lifts it for installs that deliver to internal services (the demo does).
+- The two public endpoints (GitHub webhook, intake) are exempt from the session and `Origin` checks that protect browser requests; each is authenticated by its own credential (HMAC signature, bearer token). Rate limiting for them, with login, is planned for Phase 6.
 - All SQL parameterized (including dynamic filters, which only vary the `WHERE` structure, never splice values); markdown, when rendered, is sanitized.
 
 ## 10. Deployment
