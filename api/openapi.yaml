@@ -3,13 +3,15 @@ info:
   title: go-gsd API
   version: 0.1.0
   description: |
-    REST API for go-gsd. Endpoints are added per phase; this is Phase 1: accounts,
-    teams, projects, tickets, comments, and history.
+    REST API for go-gsd. Endpoints are added per phase; this is Phase 2: accounts,
+    teams, projects, tickets, comments, history, configurable workflows, Kanban
+    boards, components, templates, checklists, and saved filters.
 
     Authentication is a session cookie (`gsd_session`) from `POST /auth/login`.
     Every authenticated user can read every project. Changing a project needs a
-    project role: contributor (tickets, comments, transitions), maintainer (also
-    delete tickets), project_admin (also manage membership). Org admins can do
+    project role: contributor (tickets, comments, transitions, checklists),
+    maintainer (also delete tickets and configure the workflow, boards,
+    components, and templates), project_admin (also manage membership). Org admins can do
     everything. Errors are RFC 7807 problem documents.
 servers:
   - url: /api/v1
@@ -210,19 +212,14 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
   /projects/{key}/workflow:
     get:
-      summary: The project's statuses in order
+      summary: The project's statuses in order, and its explicit transitions
       parameters: [{ $ref: "#/components/parameters/ProjectKey" }]
       responses:
         "200":
-          description: Statuses
+          description: The workflow
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  statuses:
-                    type: array
-                    items: { $ref: "#/components/schemas/Status" }
+              schema: { $ref: "#/components/schemas/Workflow" }
   /projects/{key}/members:
     get:
       summary: Project members with explicit roles
@@ -278,6 +275,12 @@ paths:
         - { name: type, in: query, schema: { $ref: "#/components/schemas/TicketType" } }
         - { name: label, in: query, schema: { type: string } }
         - { name: q, in: query, description: Case-insensitive match on title or description, schema: { type: string } }
+        - { $ref: "#/components/parameters/ComponentFilter" }
+        - { $ref: "#/components/parameters/TeamFilter" }
+        - { $ref: "#/components/parameters/EpicFilter" }
+        - { $ref: "#/components/parameters/DueFilter" }
+        - { $ref: "#/components/parameters/TodayParam" }
+        - { $ref: "#/components/parameters/ResolvedFilter" }
         - { name: after, in: query, description: Cursor from next_cursor, schema: { type: integer, format: int64 } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
       responses:
@@ -313,6 +316,13 @@ paths:
                 parent_key: { type: string, nullable: true, example: GSD-1 }
                 points: { type: integer, minimum: 0, maximum: 1000, nullable: true }
                 labels: { type: array, items: { type: string }, maxItems: 20 }
+                due_date: { type: string, format: date, nullable: true, example: "2026-12-31" }
+                component_id: { type: integer, format: int64, nullable: true }
+                checklist:
+                  type: array
+                  items: { type: string }
+                  maxItems: 50
+                  description: Steps to add. When omitted, the project's template for the ticket type supplies them (and the description, if you send none).
       responses:
         "201":
           description: Created
@@ -338,7 +348,7 @@ paths:
               schema: { $ref: "#/components/schemas/Ticket" }
         "404": { $ref: "#/components/responses/Problem" }
     patch:
-      summary: Edit a ticket (contributor). Absent fields are unchanged; null clears assignee_id, parent_key, points, description, labels.
+      summary: Edit a ticket (contributor). Absent fields are unchanged; null clears assignee_id, parent_key, points, description, labels, due_date, component_id.
       parameters:
         - { $ref: "#/components/parameters/TicketKey" }
         - name: If-Match
@@ -360,6 +370,8 @@ paths:
                 parent_key: { type: string, nullable: true }
                 points: { type: integer, minimum: 0, maximum: 1000, nullable: true }
                 labels: { type: array, items: { type: string }, nullable: true }
+                due_date: { type: string, format: date, nullable: true }
+                component_id: { type: integer, format: int64, nullable: true }
       responses:
         "200":
           description: Updated
@@ -380,7 +392,7 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
   /tickets/{ticketKey}/transition:
     post:
-      summary: Move a ticket to another status of its workflow (contributor). Any status is allowed in Phase 1.
+      summary: Move a ticket to another status of its workflow (contributor). The target must be a global-target status or have a transition from the current status; otherwise 409.
       parameters: [{ $ref: "#/components/parameters/TicketKey" }]
       requestBody:
         required: true
@@ -399,6 +411,61 @@ paths:
               schema: { $ref: "#/components/schemas/Ticket" }
         "400": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /tickets/{ticketKey}/checklist:
+    post:
+      summary: Add a checklist step (contributor)
+      parameters: [{ $ref: "#/components/parameters/TicketKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: { type: string, maxLength: 200 }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChecklistItem" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+  /tickets/{ticketKey}/checklist/{itemID}:
+    patch:
+      summary: Tick, untick, or rename a checklist step (contributor). Does not change the ticket's ETag.
+      parameters:
+        - { $ref: "#/components/parameters/TicketKey" }
+        - { $ref: "#/components/parameters/ItemID" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                text: { type: string, maxLength: 200 }
+                done: { type: boolean }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChecklistItem" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    delete:
+      summary: Remove a checklist step (contributor)
+      parameters:
+        - { $ref: "#/components/parameters/TicketKey" }
+        - { $ref: "#/components/parameters/ItemID" }
+      responses:
+        "204": { description: Removed }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
   /tickets/{ticketKey}/comments:
     get:
       summary: Comments, oldest first
@@ -450,6 +517,432 @@ paths:
                     type: array
                     items: { $ref: "#/components/schemas/Event" }
 
+  /projects/{key}/workflow/statuses:
+    post:
+      summary: Add a status at the end of the workflow (maintainer)
+      parameters: [{ $ref: "#/components/parameters/ProjectKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, category]
+              properties:
+                name: { type: string, maxLength: 100 }
+                category: { $ref: "#/components/schemas/StatusCategory" }
+                is_global_target: { type: boolean, default: false }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Status" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /projects/{key}/workflow/statuses/{statusID}:
+    patch:
+      summary: Rename a status, change its category, or make it a global target (maintainer). Moving a status into or out of the done category sets or clears resolved_at on its tickets. A workflow keeps at least one done status.
+      parameters:
+        - { $ref: "#/components/parameters/ProjectKey" }
+        - { $ref: "#/components/parameters/StatusID" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 100 }
+                category: { $ref: "#/components/schemas/StatusCategory" }
+                is_global_target: { type: boolean }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Status" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+    delete:
+      summary: Delete a status that no ticket is in (maintainer). Board columns left empty are removed.
+      parameters:
+        - { $ref: "#/components/parameters/ProjectKey" }
+        - { $ref: "#/components/parameters/StatusID" }
+      responses:
+        "204": { description: Deleted }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /projects/{key}/workflow/order:
+    put:
+      summary: Reorder the statuses (maintainer). The first status is where new tickets start.
+      parameters: [{ $ref: "#/components/parameters/ProjectKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status_ids]
+              properties:
+                status_ids:
+                  type: array
+                  items: { type: integer, format: int64 }
+                  description: Every status id of the workflow, exactly once, in the new order.
+      responses:
+        "204": { description: Reordered }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+  /projects/{key}/workflow/transitions:
+    put:
+      summary: Replace the explicit transitions (maintainer). Transitions are one-way; allow both directions with two entries.
+      parameters: [{ $ref: "#/components/parameters/ProjectKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [transitions]
+              properties:
+                transitions:
+                  type: array
+                  items: { $ref: "#/components/schemas/Transition" }
+      responses:
+        "204": { description: Saved }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+
+  /projects/{key}/boards:
+    get:
+      summary: The project's boards
+      parameters: [{ $ref: "#/components/parameters/ProjectKey" }]
+      responses:
+        "200":
+          description: Boards with their columns
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Board" }
+    post:
+      summary: Create a Kanban board with the default columns (maintainer)
+      parameters: [{ $ref: "#/components/parameters/ProjectKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 100 }
+                type: { type: string, enum: [kanban], default: kanban }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Board" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /boards/{boardID}:
+    get:
+      summary: A board's configuration
+      parameters: [{ $ref: "#/components/parameters/BoardID" }]
+      responses:
+        "200":
+          description: The board
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Board" }
+        "404": { $ref: "#/components/responses/Problem" }
+    patch:
+      summary: Rename a board (maintainer)
+      parameters: [{ $ref: "#/components/parameters/BoardID" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 100 }
+      responses:
+        "200":
+          description: Renamed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Board" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+    delete:
+      summary: Delete a board (maintainer). A project keeps at least one board.
+      parameters: [{ $ref: "#/components/parameters/BoardID" }]
+      responses:
+        "204": { description: Deleted }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+  /boards/{boardID}/columns:
+    put:
+      summary: Replace the board's columns (maintainer). Reorders, renames, sets WIP limits, and maps statuses. Columns omitted are deleted. Statuses mapped to no column form the backlog.
+      parameters: [{ $ref: "#/components/parameters/BoardID" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [columns]
+              properties:
+                columns:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: object
+                    required: [name, status_ids]
+                    properties:
+                      id: { type: integer, format: int64, description: Omit for a new column }
+                      name: { type: string, maxLength: 100 }
+                      wip_limit: { type: integer, minimum: 1, maximum: 999, nullable: true, description: Advisory; moves are never blocked }
+                      status_ids:
+                        type: array
+                        minItems: 1
+                        items: { type: integer, format: int64 }
+      responses:
+        "200":
+          description: The saved board
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Board" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+  /boards/{boardID}/view:
+    get:
+      summary: The board with each column's cards. Accepts the same filters as the ticket list (except paging). Cards are ordered by priority then recency; each column returns at most 100 cards, and done-category columns show tickets resolved in the last 14 days.
+      parameters:
+        - { $ref: "#/components/parameters/BoardID" }
+        - { name: status_id, in: query, schema: { type: integer, format: int64 } }
+        - { name: assignee_id, in: query, schema: { type: integer, format: int64 } }
+        - { name: type, in: query, schema: { $ref: "#/components/schemas/TicketType" } }
+        - { name: label, in: query, schema: { type: string } }
+        - { name: q, in: query, schema: { type: string } }
+        - { $ref: "#/components/parameters/ComponentFilter" }
+        - { $ref: "#/components/parameters/TeamFilter" }
+        - { $ref: "#/components/parameters/EpicFilter" }
+        - { $ref: "#/components/parameters/DueFilter" }
+        - { $ref: "#/components/parameters/TodayParam" }
+        - { $ref: "#/components/parameters/ResolvedFilter" }
+      responses:
+        "200":
+          description: The board view
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BoardView" }
+        "400": { $ref: "#/components/responses/Problem" }
+  /boards/{boardID}/backlog:
+    get:
+      summary: The Kanban backlog - tickets whose status is mapped to no column of the board - newest first, with the ticket-list filters and paging
+      parameters:
+        - { $ref: "#/components/parameters/BoardID" }
+        - { name: assignee_id, in: query, schema: { type: integer, format: int64 } }
+        - { name: type, in: query, schema: { $ref: "#/components/schemas/TicketType" } }
+        - { name: label, in: query, schema: { type: string } }
+        - { name: q, in: query, schema: { type: string } }
+        - { $ref: "#/components/parameters/ComponentFilter" }
+        - { $ref: "#/components/parameters/TeamFilter" }
+        - { $ref: "#/components/parameters/EpicFilter" }
+        - { $ref: "#/components/parameters/DueFilter" }
+        - { $ref: "#/components/parameters/TodayParam" }
+        - { $ref: "#/components/parameters/ResolvedFilter" }
+        - { name: after, in: query, schema: { type: integer, format: int64 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        "200":
+          description: A page of backlog tickets
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Ticket" }
+                  next_cursor: { type: integer, format: int64, nullable: true }
+
+  /projects/{key}/components:
+    get:
+      summary: The project's components
+      parameters: [{ $ref: "#/components/parameters/ProjectKey" }]
+      responses:
+        "200":
+          description: Components
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Component" }
+    post:
+      summary: Create a component (maintainer). Tickets in a component belong to its owning team.
+      parameters: [{ $ref: "#/components/parameters/ProjectKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 100 }
+                owner_team_id: { type: integer, format: int64, nullable: true }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Component" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /components/{componentID}:
+    patch:
+      summary: Rename a component or change its owning team (maintainer)
+      parameters: [{ $ref: "#/components/parameters/ComponentID" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 100 }
+                owner_team_id: { type: integer, format: int64, nullable: true }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Component" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+    delete:
+      summary: Delete a component (maintainer); its tickets lose the component
+      parameters: [{ $ref: "#/components/parameters/ComponentID" }]
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /projects/{key}/templates:
+    get:
+      summary: The project's ticket templates (at most one per type)
+      parameters: [{ $ref: "#/components/parameters/ProjectKey" }]
+      responses:
+        "200":
+          description: Templates
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Template" }
+  /projects/{key}/templates/{type}:
+    put:
+      summary: Create or replace the template for a ticket type (maintainer)
+      parameters:
+        - { $ref: "#/components/parameters/ProjectKey" }
+        - { $ref: "#/components/parameters/TemplateType" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                body: { type: string, maxLength: 20000 }
+                checklist: { type: array, items: { type: string }, maxItems: 50 }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Template" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+    delete:
+      summary: Delete the template for a ticket type (maintainer)
+      parameters:
+        - { $ref: "#/components/parameters/ProjectKey" }
+        - { $ref: "#/components/parameters/TemplateType" }
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  /projects/{key}/filters:
+    get:
+      summary: The caller's saved filters and the project's shared ones
+      parameters: [{ $ref: "#/components/parameters/ProjectKey" }]
+      responses:
+        "200":
+          description: Saved filters
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/SavedFilter" }
+    post:
+      summary: Save a filter. Anyone can keep personal filters; sharing one needs the right to write tickets (contributor).
+      parameters: [{ $ref: "#/components/parameters/ProjectKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, params]
+              properties:
+                name: { type: string, maxLength: 100 }
+                shared: { type: boolean, default: false }
+                params:
+                  type: object
+                  additionalProperties: { type: string }
+                  description: "Ticket list query parameters to keep: q, status_id, assignee_id, type, label, component_id, team_id, epic, due, resolved."
+      responses:
+        "201":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SavedFilter" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /filters/{filterID}:
+    delete:
+      summary: Delete a saved filter (its owner, or a project maintainer for a shared one)
+      parameters: [{ $ref: "#/components/parameters/FilterID" }]
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+
 components:
   securitySchemes:
     sessionCookie:
@@ -465,6 +958,22 @@ components:
     UserID: { name: userID, in: path, required: true, schema: { type: integer, format: int64 } }
     ProjectKey: { name: key, in: path, required: true, schema: { type: string, example: GSD } }
     TicketKey: { name: ticketKey, in: path, required: true, schema: { type: string, example: GSD-42 } }
+    StatusID: { name: statusID, in: path, required: true, schema: { type: integer, format: int64 } }
+    BoardID: { name: boardID, in: path, required: true, schema: { type: integer, format: int64 } }
+    ComponentID: { name: componentID, in: path, required: true, schema: { type: integer, format: int64 } }
+    FilterID: { name: filterID, in: path, required: true, schema: { type: integer, format: int64 } }
+    ItemID: { name: itemID, in: path, required: true, schema: { type: integer, format: int64 } }
+    TemplateType: { name: type, in: path, required: true, schema: { $ref: "#/components/schemas/TicketType" } }
+    ComponentFilter: { name: component_id, in: query, schema: { type: integer, format: int64 } }
+    TeamFilter: { name: team_id, in: query, description: Tickets whose component is owned by this team, schema: { type: integer, format: int64 } }
+    EpicFilter: { name: epic, in: query, description: "An epic's key in this project (for example GSD-1): its children and their sub-tasks", schema: { type: string } }
+    DueFilter:
+      name: due
+      in: query
+      description: overdue (past due and unresolved), today, week (today through six days ahead), none (no due date), has (any due date)
+      schema: { type: string, enum: [overdue, today, week, none, has] }
+    TodayParam: { name: today, in: query, description: "The caller's local date, used by the due filter instead of the server's UTC date", schema: { type: string, format: date } }
+    ResolvedFilter: { name: resolved, in: query, schema: { type: boolean } }
   responses:
     Problem:
       description: Error (RFC 7807)
@@ -536,6 +1045,7 @@ components:
         name: { type: string }
         category: { $ref: "#/components/schemas/StatusCategory" }
         position: { type: integer }
+        is_global_target: { type: boolean, description: Reachable from any status }
     StatusRef:
       type: object
       properties:
@@ -559,6 +1069,11 @@ components:
         parent_key: { type: string, nullable: true }
         points: { type: integer, nullable: true }
         labels: { type: array, items: { type: string } }
+        due_date: { type: string, format: date, nullable: true }
+        component: { allOf: [{ $ref: "#/components/schemas/ComponentRef" }], nullable: true }
+        team: { allOf: [{ $ref: "#/components/schemas/TeamRef" }], nullable: true, description: The owning team of the ticket's component }
+        checklist: { type: array, items: { $ref: "#/components/schemas/ChecklistItem" } }
+        status_since: { type: string, format: date-time, description: When the ticket entered its current status }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
         resolved_at: { type: string, format: date-time, nullable: true }
@@ -586,3 +1101,96 @@ components:
         from_status: { $ref: "#/components/schemas/StatusRef" }
         to_status: { $ref: "#/components/schemas/StatusRef" }
         at: { type: string, format: date-time }
+    TeamRef:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+    ComponentRef:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+    Component:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        owner_team: { allOf: [{ $ref: "#/components/schemas/TeamRef" }], nullable: true }
+        created_at: { type: string, format: date-time }
+    ChecklistItem:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        text: { type: string }
+        done: { type: boolean }
+    Template:
+      type: object
+      properties:
+        type: { $ref: "#/components/schemas/TicketType" }
+        body: { type: string }
+        checklist: { type: array, items: { type: string } }
+    Transition:
+      type: object
+      required: [from_status_id, to_status_id]
+      properties:
+        from_status_id: { type: integer, format: int64 }
+        to_status_id: { type: integer, format: int64 }
+    Workflow:
+      type: object
+      properties:
+        statuses:
+          type: array
+          items: { $ref: "#/components/schemas/Status" }
+        transitions:
+          type: array
+          items: { $ref: "#/components/schemas/Transition" }
+    BoardColumn:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        position: { type: integer }
+        wip_limit: { type: integer, nullable: true }
+        status_ids: { type: array, items: { type: integer, format: int64 } }
+    Board:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        project_key: { type: string }
+        name: { type: string }
+        type: { type: string, enum: [kanban, scrum] }
+        columns:
+          type: array
+          items: { $ref: "#/components/schemas/BoardColumn" }
+    BoardColumnView:
+      allOf:
+        - { $ref: "#/components/schemas/BoardColumn" }
+        - type: object
+          properties:
+            wip_count: { type: integer, description: Every ticket in the column's statuses, ignoring filters }
+            wip_exceeded: { type: boolean, description: wip_count is over wip_limit (a soft warning; moves are never blocked) }
+            total: { type: integer, description: Tickets matching the filters }
+            tickets:
+              type: array
+              description: The first page (at most 100) of matching tickets
+              items: { $ref: "#/components/schemas/Ticket" }
+    BoardView:
+      type: object
+      properties:
+        board: { $ref: "#/components/schemas/Board" }
+        columns:
+          type: array
+          items: { $ref: "#/components/schemas/BoardColumnView" }
+        backlog_count: { type: integer, description: Tickets in statuses mapped to no column }
+    SavedFilter:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        shared: { type: boolean }
+        mine: { type: boolean }
+        owner: { $ref: "#/components/schemas/UserRef" }
+        params:
+          type: object
+          additionalProperties: { type: string }

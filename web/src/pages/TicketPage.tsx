@@ -6,67 +6,168 @@ import {
   api,
   canDelete,
   canEdit,
+  canMove,
   type Comment,
+  type Component,
   type HistoryEvent,
   type Project,
-  type Status,
   type Ticket,
   type User,
+  type Workflow,
 } from "../api";
 import { useAuth } from "../auth";
-import { Avatar, ErrorNote, Field, Person, PriorityMark, StatusBadge, Tabs, errorMessage, fmtTime, useLoad } from "../ui";
+import { TicketLink } from "../ticketLink";
+import { Avatar, DueBadge, ErrorNote, Field, Modal, Person, PriorityMark, StatusBadge, Tabs, errorMessage, fmtDuration, fmtTime, useLoad } from "../ui";
 
 const projectKeyOf = (ticketKey: string) => ticketKey.slice(0, ticketKey.lastIndexOf("-"));
+const projectKey = projectKeyOf;
 
+/** The full-page view of a ticket (/t/KEY). */
 export function TicketPage() {
   const { key = "" } = useParams();
   const projectKey = projectKeyOf(key);
-  const ticket = useLoad(() => api.ticket(key), [key]);
   const project = useLoad(() => api.project(projectKey), [projectKey]);
   const workflow = useLoad(() => api.workflow(projectKey), [projectKey]);
   const users = useLoad(() => api.users(), []);
-  const comments = useLoad(() => api.comments(key), [key]);
-  const history = useLoad(() => api.history(key), [key]);
+  const components = useLoad(() => api.components(projectKey), [projectKey]);
 
-  const refresh = () => {
-    ticket.reload();
-    comments.reload();
-    history.reload();
-  };
-
-  if (ticket.error) {
+  const error = project.error ?? workflow.error ?? users.error ?? components.error;
+  if (error) {
     return (
       <main>
-        <ErrorNote error={ticket.error} />
+        <ErrorNote error={error} />
         <Link to={`/p/${projectKey}`}>Back to {projectKey}</Link>
       </main>
     );
   }
-  if (!ticket.data || !project.data || !workflow.data || !users.data) {
+  if (!project.data || !workflow.data || !users.data || !components.data) {
     return <main><p className="muted">Loading...</p></main>;
   }
-
   return (
     <main className="wide">
-      <TicketView
+      <TicketDetail
         key={key}
-        ticket={ticket.data.data}
-        etag={ticket.data.etag}
+        variant="page"
+        ticketKey={key}
         project={project.data}
-        statuses={workflow.data}
+        workflow={workflow.data}
         users={users.data}
-        comments={comments.data ?? []}
-        commentsError={comments.error}
-        history={history.data ?? []}
-        historyError={history.error}
-        onChange={refresh}
+        components={components.data}
       />
     </main>
   );
 }
 
-function describe(ev: HistoryEvent, users: User[]): string {
+/**
+ * A ticket with everything on it. As a page it fills the screen; as a modal it
+ * opens over the board, backlog, or list the person came from, offers a link to
+ * the full page, and tells that page when something changed so it can refresh.
+ */
+export function TicketDetail({
+  ticketKey,
+  variant,
+  project,
+  workflow,
+  users,
+  components,
+  onClose,
+  onChanged,
+}: {
+  ticketKey: string;
+  variant: "page" | "modal";
+  project: Project;
+  workflow: Workflow;
+  users: User[];
+  components: Component[];
+  onClose?: () => void;
+  onChanged?: () => void;
+}) {
+  const ticket = useLoad(() => api.ticket(ticketKey), [ticketKey]);
+  const comments = useLoad(() => api.comments(ticketKey), [ticketKey]);
+  const history = useLoad(() => api.history(ticketKey), [ticketKey]);
+  const [editing, setEditing] = useState(false);
+
+  const refresh = () => {
+    ticket.reload();
+    comments.reload();
+    history.reload();
+    onChanged?.();
+  };
+  const close = () => {
+    if (editing && !window.confirm("Discard your unsaved changes?")) return;
+    onClose?.();
+  };
+
+  if (variant === "page") {
+    if (ticket.error) {
+      return (
+        <>
+          <ErrorNote error={ticket.error} />
+          <Link to={`/p/${projectKey(ticketKey)}`}>Back to {projectKey(ticketKey)}</Link>
+        </>
+      );
+    }
+    if (!ticket.data) return <p className="muted">Loading...</p>;
+    return (
+      <TicketView
+        variant="page"
+        ticket={ticket.data.data}
+        etag={ticket.data.etag}
+        project={project}
+        workflow={workflow}
+        users={users}
+        components={components}
+        comments={comments.data ?? []}
+        commentsError={comments.error}
+        history={history.data ?? []}
+        historyError={history.error}
+        editing={editing}
+        setEditing={setEditing}
+        onChange={refresh}
+      />
+    );
+  }
+
+  const title = ticket.data ? `${ticket.data.data.key} ${ticket.data.data.title}` : ticketKey;
+  return (
+    <Modal
+      title={title}
+      wide
+      focusFirstField={false}
+      onClose={close}
+      actions={<Link to={`/t/${ticketKey}`} className="button">Open as a page</Link>}
+    >
+      {ticket.error && <ErrorNote error={ticket.error} />}
+      {!ticket.data && !ticket.error && <p className="muted">Loading...</p>}
+      {ticket.data && (
+        <TicketView
+          variant="modal"
+          ticket={ticket.data.data}
+          etag={ticket.data.etag}
+          project={project}
+          workflow={workflow}
+          users={users}
+          components={components}
+          comments={comments.data ?? []}
+          commentsError={comments.error}
+          history={history.data ?? []}
+          historyError={history.error}
+          editing={editing}
+          setEditing={setEditing}
+          onChange={refresh}
+          onDeleted={() => {
+            onChanged?.();
+            onClose?.();
+          }}
+        />
+      )}
+    </Modal>
+  );
+}
+
+function describe(ev: HistoryEvent, users: User[], components: Component[]): string {
   const userName = (id?: string) => (id ? (users.find((u) => String(u.id) === id)?.name ?? `user ${id}`) : "nobody");
+  const componentName = (id?: string) => (id ? (components.find((c) => String(c.id) === id)?.name ?? `component ${id}`) : "none");
   switch (ev.type) {
     case "created":
       return "created the ticket";
@@ -77,28 +178,36 @@ function describe(ev: HistoryEvent, users: User[]): string {
     case "field_changed": {
       if (ev.field === "description") return "updated the description";
       if (ev.field === "assignee") return `changed the assignee from ${userName(ev.old_value)} to ${userName(ev.new_value)}`;
+      if (ev.field === "component") return `changed the component from ${componentName(ev.old_value)} to ${componentName(ev.new_value)}`;
+      if (ev.field === "due_date") return `changed the due date from ${ev.old_value || "none"} to ${ev.new_value || "none"}`;
+      if (ev.field === "checklist") return `updated the checklist (${ev.new_value})`;
       return `changed ${ev.field} from ${ev.old_value || "none"} to ${ev.new_value || "none"}`;
     }
   }
 }
 
 function TicketView(props: {
+  variant: "page" | "modal";
   ticket: Ticket;
   etag: string | null;
   project: Project;
-  statuses: Status[];
+  workflow: Workflow;
   users: User[];
+  components: Component[];
   comments: Comment[];
   commentsError: string | null;
   history: HistoryEvent[];
   historyError: string | null;
+  editing: boolean;
+  setEditing: (editing: boolean) => void;
   onChange: () => void;
+  onDeleted?: () => void;
 }) {
-  const { ticket: t, project, statuses, users } = props;
+  const { ticket: t, project, workflow, users, components, editing, setEditing } = props;
   const { user: me } = useAuth();
   const navigate = useNavigate();
-  const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const modal = props.variant === "modal";
   const editable = canEdit(project);
 
   async function run(action: () => Promise<unknown>) {
@@ -116,7 +225,8 @@ function TicketView(props: {
     setError(null);
     try {
       await api.deleteTicket(t.key);
-      navigate(`/p/${t.project_key}`);
+      if (props.onDeleted) props.onDeleted();
+      else navigate(`/p/${t.project_key}`);
     } catch (err) {
       setError(errorMessage(err));
     }
@@ -149,7 +259,7 @@ function TicketView(props: {
           <li key={ev.id}>
             <Avatar user={ev.actor} small />
             <span>
-              <strong>{ev.actor.name}</strong> {describe(ev, users)} <span className="meta">· {fmtTime(ev.at)}</span>
+              <strong>{ev.actor.name}</strong> {describe(ev, users, components)} <span className="meta">· {fmtTime(ev.at)}</span>
             </span>
           </li>
         ))}
@@ -159,12 +269,16 @@ function TicketView(props: {
 
   return (
     <>
-      <p className="crumbs">
-        <Link to="/">Projects</Link> / <Link to={`/p/${t.project_key}`}>{t.project_key}</Link> / {t.key}
-      </p>
-      <h1>{t.title}</h1>
+      {!modal && (
+        <>
+          <p className="crumbs">
+            <Link to="/">Projects</Link> / <Link to={`/p/${t.project_key}`}>{t.project_key}</Link> / {t.key}
+          </p>
+          <h1>{t.title}</h1>
+        </>
+      )}
       <div className="toolbar" role="toolbar" aria-label="Ticket actions">
-        <span className="muted key">{t.key}</span>
+        {!modal && <span className="muted key">{t.key}</span>}
         {editable && !editing && (
           <button className="secondary" onClick={() => setEditing(true)}>Edit</button>
         )}
@@ -179,6 +293,7 @@ function TicketView(props: {
               ticket={t}
               etag={props.etag}
               users={users}
+              components={components}
               onCancel={() => setEditing(false)}
               onSaved={() => {
                 setEditing(false);
@@ -190,6 +305,10 @@ function TicketView(props: {
               <h2 id="description-heading" className="section-title">Description</h2>
               {t.description ? <p className="prose">{t.description}</p> : <p className="muted">No description.</p>}
             </section>
+          )}
+
+          {!editing && (t.checklist.length > 0 || editable) && (
+            <Checklist ticket={t} editable={editable} onChange={props.onChange} />
           )}
 
           <section aria-labelledby="activity-heading">
@@ -212,11 +331,16 @@ function TicketView(props: {
               value={t.status.id}
               onChange={(e) => run(() => api.transition(t.key, Number(e.target.value)))}
             >
-              {statuses.map((s) => (<option key={s.id} value={s.id}>{s.name}</option>))}
+              {workflow.statuses
+                .filter((s) => canMove(workflow, t.status.id, s.id))
+                .map((s) => (<option key={s.id} value={s.id}>{s.name}</option>))}
             </select>
           ) : (
             <StatusBadge status={t.status} />
           )}
+          <p className="muted small in-stage" title={`In ${t.status.name} since ${new Date(t.status_since).toLocaleString()}`}>
+            {t.resolved_at ? "Resolved" : `In ${t.status.name} for ${fmtDuration(t.status_since)}`}
+          </p>
 
           <details className="panel" open>
             <summary>Details</summary>
@@ -234,7 +358,12 @@ function TicketView(props: {
               <dt>Type</dt><dd>{t.type}</dd>
               <dt>Priority</dt><dd><PriorityMark priority={t.priority} /> {t.priority}</dd>
               <dt>Story points</dt><dd>{t.points ?? <span className="muted">Not estimated</span>}</dd>
-              <dt>Parent</dt><dd>{t.parent_key ? <Link to={`/t/${t.parent_key}`}>{t.parent_key}</Link> : <span className="muted">None</span>}</dd>
+              <dt>Component</dt><dd>{t.component?.name ?? <span className="muted">None</span>}</dd>
+              <dt>Team</dt><dd>{t.team?.name ?? <span className="muted">None</span>}</dd>
+              <dt>Due</dt><dd>{t.due_date ? <DueBadge ticket={t} /> : <span className="muted">No due date</span>}</dd>
+              <dt>Parent</dt><dd>
+                {t.parent_key ? (modal ? <TicketLink ticketKey={t.parent_key}>{t.parent_key}</TicketLink> : <Link to={`/t/${t.parent_key}`}>{t.parent_key}</Link>) : <span className="muted">None</span>}
+              </dd>
               <dt>Labels</dt>
               <dd>{t.labels.length ? t.labels.map((l) => <span key={l} className="label first">{l}</span>) : <span className="muted">None</span>}</dd>
             </dl>
@@ -258,16 +387,19 @@ function EditForm(props: {
   ticket: Ticket;
   etag: string | null;
   users: User[];
+  components: Component[];
   onCancel: () => void;
   onSaved: () => void;
 }) {
-  const { ticket: t, users } = props;
+  const { ticket: t, users, components } = props;
   const [title, setTitle] = useState(t.title);
   const [description, setDescription] = useState(t.description);
   const [type, setType] = useState<string>(t.type);
   const [priority, setPriority] = useState<string>(t.priority);
   const [assignee, setAssignee] = useState(t.assignee ? String(t.assignee.id) : "");
   const [points, setPoints] = useState(t.points == null ? "" : String(t.points));
+  const [component, setComponent] = useState(t.component ? String(t.component.id) : "");
+  const [due, setDue] = useState(t.due_date ?? "");
   const [labels, setLabels] = useState(t.labels.join(", "));
   const [parent, setParent] = useState(t.parent_key ?? "");
   const [error, setError] = useState<string | null>(null);
@@ -285,6 +417,8 @@ function EditForm(props: {
           priority,
           assignee_id: assignee ? Number(assignee) : null,
           points: points === "" ? null : Number(points),
+          component_id: component ? Number(component) : null,
+          due_date: due || null,
           labels: labels.split(",").map((l) => l.trim()).filter(Boolean),
           parent_key: parent.trim() || null,
         },
@@ -323,6 +457,19 @@ function EditForm(props: {
         </Field>
         <Field label="Story points">
           <input type="number" min={0} max={1000} value={points} onChange={(e) => setPoints(e.target.value)} />
+        </Field>
+      </div>
+      <div className="row">
+        <Field label="Component">
+          <select value={component} onChange={(e) => setComponent(e.target.value)}>
+            <option value="">None</option>
+            {components.map((c) => (
+              <option key={c.id} value={c.id}>{c.name}{c.owner_team ? ` (${c.owner_team.name})` : ""}</option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Due date">
+          <input type="date" value={due} onChange={(e) => setDue(e.target.value)} />
         </Field>
       </div>
       <div className="row">
@@ -366,5 +513,67 @@ function AddComment({ ticketKey, onAdded }: { ticketKey: string; onAdded: () => 
       <ErrorNote error={error} />
       <button type="submit">Comment</button>
     </form>
+  );
+}
+
+function Checklist({ ticket, editable, onChange }: { ticket: Ticket; editable: boolean; onChange: () => void }) {
+  const total = ticket.checklist.length;
+  const done = ticket.checklist.filter((i) => i.done).length;
+  const [text, setText] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  async function run(action: () => Promise<unknown>) {
+    setError(null);
+    try {
+      await action();
+      onChange();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  return (
+    <section className="card" aria-labelledby="checklist-heading">
+      <h2 id="checklist-heading" className="section-title">
+        Checklist {total > 0 && <span className="muted">({done} of {total} done)</span>}
+      </h2>
+      {total > 0 && <progress value={done} max={total} aria-label="Checklist progress" />}
+      {total === 0 && <p className="muted">No steps yet.</p>}
+      <ul className="plain checklist">
+        {ticket.checklist.map((i) => (
+          <li key={i.id}>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={i.done}
+                disabled={!editable}
+                onChange={(e) => run(() => api.updateChecklistItem(ticket.key, i.id, { done: e.target.checked }))}
+              />
+              <span className={i.done ? "step-done" : ""}>{i.text}</span>
+            </label>
+            {editable && (
+              <button className="secondary icon" aria-label={`Remove step: ${i.text}`} onClick={() => run(() => api.deleteChecklistItem(ticket.key, i.id))}>
+                ×
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {editable && (
+        <form
+          className="row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (text.trim()) void run(async () => { await api.addChecklistItem(ticket.key, text.trim()); setText(""); });
+          }}
+        >
+          <Field label="Add a step">
+            <input value={text} maxLength={200} onChange={(e) => setText(e.target.value)} />
+          </Field>
+          <button type="submit" className="secondary">Add step</button>
+        </form>
+      )}
+      <ErrorNote error={error} />
+    </section>
   );
 }

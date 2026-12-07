@@ -150,12 +150,44 @@ type ProjectMember struct {
 	Role  ProjectRole `json:"role"`
 }
 
-// Status is one step in a project's workflow.
+// Status is one step in a project's workflow. A global-target status can be
+// reached from any other status; otherwise a transition must allow the move.
 type Status struct {
-	ID       int64          `json:"id"`
-	Name     string         `json:"name"`
-	Category StatusCategory `json:"category"`
-	Position int            `json:"position"`
+	ID             int64          `json:"id"`
+	Name           string         `json:"name"`
+	Category       StatusCategory `json:"category"`
+	Position       int            `json:"position"`
+	IsGlobalTarget bool           `json:"is_global_target"`
+}
+
+// Transition allows moving a ticket from one status directly to another.
+type Transition struct {
+	From int64 `json:"from_status_id"`
+	To   int64 `json:"to_status_id"`
+}
+
+// Workflow is a project's statuses (in order) and explicit transitions.
+type Workflow struct {
+	Statuses    []Status     `json:"statuses"`
+	Transitions []Transition `json:"transitions"`
+}
+
+// Allows reports whether a ticket may move from one status to another.
+func (w Workflow) Allows(from, to int64) bool {
+	if from == to {
+		return true
+	}
+	for _, s := range w.Statuses {
+		if s.ID == to && s.IsGlobalTarget {
+			return true
+		}
+	}
+	for _, t := range w.Transitions {
+		if t.From == from && t.To == to {
+			return true
+		}
+	}
+	return false
 }
 
 // StatusRef is a compact status reference embedded in tickets.
@@ -165,25 +197,66 @@ type StatusRef struct {
 	Category StatusCategory `json:"category"`
 }
 
-// Ticket is a unit of work.
+// TeamRef is a compact reference to a team.
+type TeamRef struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+// ComponentRef is a compact component reference embedded in tickets.
+type ComponentRef struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+// Component groups tickets and names the team that owns them.
+type Component struct {
+	ID        int64     `json:"id"`
+	Name      string    `json:"name"`
+	OwnerTeam *TeamRef  `json:"owner_team"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// ChecklistItem is one guided step on a ticket.
+type ChecklistItem struct {
+	ID   int64  `json:"id"`
+	Text string `json:"text"`
+	Done bool   `json:"done"`
+}
+
+// Template pre-fills new tickets of one type (FR-48).
+type Template struct {
+	Type      TicketType `json:"type"`
+	Body      string     `json:"body"`
+	Checklist []string   `json:"checklist"`
+}
+
+// Ticket is a unit of work. Team is the owner of the ticket's component, so it
+// follows the component automatically. StatusSince is when the ticket entered
+// its current status.
 type Ticket struct {
-	ID          int64      `json:"id"`
-	Key         string     `json:"key"`
-	ProjectKey  string     `json:"project_key"`
-	Number      int64      `json:"number"`
-	Type        TicketType `json:"type"`
-	Title       string     `json:"title"`
-	Description string     `json:"description"`
-	Priority    Priority   `json:"priority"`
-	Status      StatusRef  `json:"status"`
-	Assignee    *UserRef   `json:"assignee"`
-	Reporter    UserRef    `json:"reporter"`
-	ParentKey   *string    `json:"parent_key"`
-	Points      *int       `json:"points"`
-	Labels      []string   `json:"labels"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
-	ResolvedAt  *time.Time `json:"resolved_at"`
+	ID          int64           `json:"id"`
+	Key         string          `json:"key"`
+	ProjectKey  string          `json:"project_key"`
+	Number      int64           `json:"number"`
+	Type        TicketType      `json:"type"`
+	Title       string          `json:"title"`
+	Description string          `json:"description"`
+	Priority    Priority        `json:"priority"`
+	Status      StatusRef       `json:"status"`
+	Assignee    *UserRef        `json:"assignee"`
+	Reporter    UserRef         `json:"reporter"`
+	ParentKey   *string         `json:"parent_key"`
+	Points      *int            `json:"points"`
+	Labels      []string        `json:"labels"`
+	DueDate     *string         `json:"due_date"`
+	Component   *ComponentRef   `json:"component"`
+	Team        *TeamRef        `json:"team"`
+	Checklist   []ChecklistItem `json:"checklist"`
+	StatusSince time.Time       `json:"status_since"`
+	CreatedAt   time.Time       `json:"created_at"`
+	UpdatedAt   time.Time       `json:"updated_at"`
+	ResolvedAt  *time.Time      `json:"resolved_at"`
 }
 
 // Comment is a comment on a ticket.
@@ -338,3 +411,142 @@ var emailRe = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
 
 // ValidEmail is a deliberately loose syntax check.
 func ValidEmail(s string) bool { return len(s) <= 254 && emailRe.MatchString(s) }
+
+// Board kinds.
+const (
+	BoardKanban = "kanban"
+	BoardScrum  = "scrum"
+)
+
+// BoardColumn maps one or more statuses to a column. WIPLimit is advisory.
+type BoardColumn struct {
+	ID        int64   `json:"id"`
+	Name      string  `json:"name"`
+	Position  int     `json:"position"`
+	WIPLimit  *int    `json:"wip_limit"`
+	StatusIDs []int64 `json:"status_ids"`
+}
+
+// Board is a view of a project's tickets by status. Statuses mapped to no
+// column make up the board's backlog.
+type Board struct {
+	ID         int64         `json:"id"`
+	ProjectID  int64         `json:"-"`
+	ProjectKey string        `json:"project_key"`
+	Name       string        `json:"name"`
+	Type       string        `json:"type"`
+	Columns    []BoardColumn `json:"columns"`
+}
+
+// BoardColumnView is a column with its cards. WIPCount counts every ticket in
+// the column's statuses regardless of filters; Total counts the tickets that
+// match the current filters (of which Tickets holds the first page).
+type BoardColumnView struct {
+	BoardColumn
+	WIPCount    int      `json:"wip_count"`
+	WIPExceeded bool     `json:"wip_exceeded"`
+	Total       int      `json:"total"`
+	Tickets     []Ticket `json:"tickets"`
+}
+
+// BoardView is everything the board page renders.
+type BoardView struct {
+	Board        Board             `json:"board"`
+	Columns      []BoardColumnView `json:"columns"`
+	BacklogCount int               `json:"backlog_count"`
+}
+
+// SavedFilter is a named set of ticket filter parameters.
+type SavedFilter struct {
+	ID     int64             `json:"id"`
+	Name   string            `json:"name"`
+	Shared bool              `json:"shared"`
+	Owner  UserRef           `json:"owner"`
+	Mine   bool              `json:"mine"`
+	Params map[string]string `json:"params"`
+}
+
+// Limits for Phase 2 inputs.
+const (
+	MaxStatuses       = 50
+	MaxColumns        = 20
+	MaxWIPLimit       = 999
+	MaxChecklistItems = 50
+	MaxChecklistText  = 200
+	MaxFilterParams   = 12
+	MaxFilterValueLen = 200
+)
+
+// ValidateDueDate parses a calendar date in YYYY-MM-DD form.
+func ValidateDueDate(s string) (time.Time, error) {
+	d, err := time.Parse("2006-01-02", s)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("due_date must be a date like 2026-12-31")
+	}
+	return d, nil
+}
+
+// ValidateStatusCategory checks a workflow status category.
+func ValidateStatusCategory(c StatusCategory) error {
+	switch c {
+	case CategoryTodo, CategoryInProgress, CategoryDone:
+		return nil
+	}
+	return fmt.Errorf("category must be todo, in_progress, or done")
+}
+
+// ValidateChecklistText checks one checklist step.
+func ValidateChecklistText(s string) error {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return fmt.Errorf("checklist text is required")
+	}
+	if utf8.RuneCountInString(s) > MaxChecklistText {
+		return fmt.Errorf("checklist text must be at most %d characters", MaxChecklistText)
+	}
+	return nil
+}
+
+// NormalizeChecklist trims steps, drops blanks, and enforces limits.
+func NormalizeChecklist(in []string) ([]string, error) {
+	out := make([]string, 0, len(in))
+	for _, t := range in {
+		t = strings.TrimSpace(t)
+		if t == "" {
+			continue
+		}
+		if err := ValidateChecklistText(t); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	if len(out) > MaxChecklistItems {
+		return nil, fmt.Errorf("at most %d checklist items are allowed", MaxChecklistItems)
+	}
+	return out, nil
+}
+
+// FilterParamKeys are the ticket filter parameters a saved filter may hold.
+var FilterParamKeys = map[string]bool{
+	"q": true, "status_id": true, "assignee_id": true, "type": true, "label": true,
+	"component_id": true, "team_id": true, "epic": true, "due": true, "resolved": true,
+}
+
+// ValidateFilterParams checks a saved filter's parameters.
+func ValidateFilterParams(p map[string]string) error {
+	if len(p) == 0 {
+		return fmt.Errorf("a saved filter needs at least one criterion")
+	}
+	if len(p) > MaxFilterParams {
+		return fmt.Errorf("too many filter criteria")
+	}
+	for k, v := range p {
+		if !FilterParamKeys[k] {
+			return fmt.Errorf("unknown filter criterion %q", k)
+		}
+		if v == "" || utf8.RuneCountInString(v) > MaxFilterValueLen {
+			return fmt.Errorf("filter criterion %q must be 1-%d characters", k, MaxFilterValueLen)
+		}
+	}
+	return nil
+}

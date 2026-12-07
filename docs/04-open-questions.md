@@ -47,6 +47,27 @@ These were not specified in the requirements; Phase 1 picked a default so work c
 | P9 | The first admin on a real install is created from `GSD_ADMIN_EMAIL` / `GSD_ADMIN_PASSWORD`; the demo seed creates its own accounts. | FR-1 |
 | P10 | Hand-written SQL with pgx instead of `sqlc` (architecture updated). | NFR |
 
+## Phase 2 implementation decisions (please review)
+
+Defaults chosen where the requirements were silent. Reverse any you disagree with.
+
+| # | Decision | Where |
+|---|----------|-------|
+| P11 | New projects start with every stage reachable from every other (flexible); upgraded Phase 1 projects keep that behavior. Maintainers tighten it. | FR-14, FR-52 |
+| P12 | A ticket's **team** is derived from its component's owning team rather than copied or separately assigned. People remain the only assignees. | FR-43 |
+| P13 | Configuring the workflow, boards, components, and templates needs **maintainer** (new permission); sharing a saved filter needs contributor; personal saved filters are open to anyone, including viewers. | FR-65, FR-60 |
+| P14 | The default board has one column per stage except the first stage, which is the backlog (kept off the board). | FR-61 |
+| P15 | A board column returns at most 100 cards; done-category columns show only the last 14 days of resolved work. WIP counts ignore filters and the window. | FR-17, FR-18 |
+| P16 | Board cards are ordered by priority, then recency (no manual ranking until Phase 3). | FR-17 |
+| P17 | A workflow keeps at least one done stage; stage names are unique ignoring case; a stage can be deleted only when empty. | FR-14 |
+| P18 | Templates are copied onto new tickets (never linked). One template per type per project. | FR-48 |
+| P19 | Ticking a checklist step does not change the ticket's `updated_at`, so it never invalidates someone's open edit. | FR-48 |
+| P20 | Due dates are calendar dates (no time or zone); "overdue" is evaluated against the viewer's local date for filters. | FR-44 |
+| P21 | The project home is the **Board**; the Phase 1 ticket table is now "All tickets". | UI |
+| P22 | `Settings` now has sections: Access, Workflow, Board, Components, Templates. | UI |
+| P23 | A ticket opened from the board, backlog, or list shows in a modal whose state lives in the URL (`?ticket=KEY`), so it can be linked to and Back closes it. Closing while editing asks first. "Open as a page" leads to `/t/KEY`. | UI |
+| P24 | Settings is its own page (`/p/KEY/settings/...`) outside the project's Board/Backlog/All tickets tabs, with a "Back to project" menu instead of tabs and no New ticket button. | UI |
+
 ## Open
 
 None. All questions are resolved; the next step is review and commit.

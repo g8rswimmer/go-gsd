@@ -3,7 +3,6 @@ package httpapi
 import (
 	"errors"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/g8rswimmer/go-gsd/internal/auth"
@@ -16,33 +15,10 @@ func (s *Server) listTickets(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	q := r.URL.Query()
-	f := store.TicketFilter{
-		Type:  domain.TicketType(q.Get("type")),
-		Label: strings.ToLower(strings.TrimSpace(q.Get("label"))),
-		Query: strings.TrimSpace(q.Get("q")),
-	}
-	if f.Type != "" && !f.Type.Valid() {
-		problem(w, http.StatusBadRequest, "invalid type filter")
+	f, err := parseTicketFilter(r.URL.Query(), p.Key)
+	if err != nil {
+		badRequest(w, err)
 		return
-	}
-	for name, dst := range map[string]*int64{"status_id": &f.StatusID, "assignee_id": &f.AssigneeID, "after": &f.After} {
-		if v := q.Get(name); v != "" {
-			n, err := strconv.ParseInt(v, 10, 64)
-			if err != nil || n <= 0 {
-				problem(w, http.StatusBadRequest, "invalid "+name)
-				return
-			}
-			*dst = n
-		}
-	}
-	if v := q.Get("limit"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n <= 0 || n > 200 {
-			problem(w, http.StatusBadRequest, "limit must be between 1 and 200")
-			return
-		}
-		f.Limit = n
 	}
 	tickets, next, err := s.Store.ListTickets(r.Context(), p.ID, f)
 	if err != nil {
@@ -74,6 +50,9 @@ func (s *Server) createTicket(w http.ResponseWriter, r *http.Request) {
 		ParentKey   *string           `json:"parent_key"`
 		Points      *int              `json:"points"`
 		Labels      []string          `json:"labels"`
+		DueDate     *string           `json:"due_date"`
+		ComponentID *int64            `json:"component_id"`
+		Checklist   *[]string         `json:"checklist"`
 	}
 	if !decode(w, r, &req) {
 		return
@@ -114,6 +93,21 @@ func (s *Server) createTicket(w http.ResponseWriter, r *http.Request) {
 		k := strings.ToUpper(strings.TrimSpace(*req.ParentKey))
 		req.ParentKey = &k
 	}
+	if req.DueDate != nil {
+		if _, err := domain.ValidateDueDate(*req.DueDate); err != nil {
+			badRequest(w, err)
+			return
+		}
+	}
+	var checklist *[]string
+	if req.Checklist != nil {
+		items, err := domain.NormalizeChecklist(*req.Checklist)
+		if err != nil {
+			badRequest(w, err)
+			return
+		}
+		checklist = &items
+	}
 
 	t, err := s.Store.CreateTicket(r.Context(), store.CreateTicketInput{
 		OrgID:       s.OrgID,
@@ -128,6 +122,9 @@ func (s *Server) createTicket(w http.ResponseWriter, r *http.Request) {
 		ParentKey:   req.ParentKey,
 		Points:      req.Points,
 		Labels:      labels,
+		DueDate:     req.DueDate,
+		ComponentID: req.ComponentID,
+		Checklist:   checklist,
 	})
 	if err != nil {
 		s.fail(w, r, err)
@@ -160,6 +157,8 @@ type patchTicketRequest struct {
 	ParentKey   domain.Optional[string]            `json:"parent_key"`
 	Points      domain.Optional[int]               `json:"points"`
 	Labels      domain.Optional[[]string]          `json:"labels"`
+	DueDate     domain.Optional[string]            `json:"due_date"`
+	ComponentID domain.Optional[int64]             `json:"component_id"`
 }
 
 // toPatch validates the request and converts it for the store.
@@ -193,6 +192,11 @@ func (req patchTicketRequest) toPatch() (store.TicketPatch, error) {
 	if req.ParentKey.Set && req.ParentKey.Valid {
 		req.ParentKey.Value = strings.ToUpper(strings.TrimSpace(req.ParentKey.Value))
 	}
+	if req.DueDate.Set && req.DueDate.Valid {
+		if _, err := domain.ValidateDueDate(req.DueDate.Value); err != nil {
+			return p, err
+		}
+	}
 	if req.Labels.Set {
 		labels, err := domain.NormalizeLabels(req.Labels.Value) // null becomes an empty list
 		if err != nil {
@@ -203,6 +207,7 @@ func (req patchTicketRequest) toPatch() (store.TicketPatch, error) {
 	return store.TicketPatch{
 		Title: req.Title, Description: req.Description, Type: req.Type, Priority: req.Priority,
 		AssigneeID: req.AssigneeID, ParentKey: req.ParentKey, Points: req.Points, Labels: req.Labels,
+		DueDate: req.DueDate, ComponentID: req.ComponentID,
 	}, nil
 }
 

@@ -88,19 +88,6 @@ func (s *Server) getProject(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, projectView{Project: p, YourRole: yourRole(userFrom(r.Context()), role)})
 }
 
-func (s *Server) getWorkflow(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.loadProject(w, r)
-	if !ok {
-		return
-	}
-	statuses, err := s.Store.ListStatuses(r.Context(), p.ID)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"statuses": statuses})
-}
-
 func (s *Server) listProjectMembers(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.loadProject(w, r)
 	if !ok {

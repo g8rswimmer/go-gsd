@@ -38,7 +38,10 @@ func problem(w http.ResponseWriter, status int, detail string) {
 // fail maps an error from the store (or a validation failure) to a response.
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var invalid *store.InvalidError
+	var transition *store.TransitionError
 	switch {
+	case errors.As(err, &transition):
+		problem(w, http.StatusConflict, transition.Error())
 	case errors.Is(err, store.ErrNotFound):
 		problem(w, http.StatusNotFound, "not found")
 	case errors.Is(err, store.ErrConflict):

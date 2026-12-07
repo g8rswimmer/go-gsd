@@ -31,7 +31,10 @@ expect() {
   ok "$2"
 }
 
-# field NAME PREFIX  -> first value of "NAME":"PREFIX..." in BODY
+# id_of NAME -> the id of the status or board named NAME in BODY ({"id":N,"name":"NAME"...})
+id_of() { printf '%s' "$BODY" | grep -o "\"id\":[0-9]*,\"name\":\"$1\"" | head -1 | grep -o '[0-9]*' | head -1; }
+
+# ticket_key PROJECT -> first ticket key of that project found in BODY
 ticket_key() { printf '%s' "$BODY" | grep -o "\"key\":\"$1-[0-9]*\"" | head -1 | cut -d'"' -f4; }
 
 login() {
@@ -103,6 +106,70 @@ req dave POST /projects/WEB/tickets '{"title":"viewer in WEB"}'
 expect 403 "viewer cannot write in another project"
 req carol GET /projects/NOPE
 expect 404 "unknown project is a 404"
+
+# ---- Phase 2: boards, workflow, components, templates, checklists, filters ----
+today="$(date +%F)"
+
+req dave GET /projects/GSD/boards
+expect 200 "viewer lists boards" '"type":"kanban"'
+board_id="$(printf '%s' "$BODY" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)"
+req dave GET "/boards/$board_id/view"
+expect 200 "viewer reads the board" '"wip_exceeded":true'
+case "$BODY" in *'"name":"Code Review"'*) ok "the Code Review column is over its WIP limit" ;; *) fail "board has no Code Review column" ;; esac
+req dave GET "/boards/$board_id/backlog"
+expect 200 "viewer reads the Kanban backlog" 'Write the operator guide'
+req carol GET "/projects/GSD/tickets?due=overdue&today=$today"
+expect 200 "overdue filter finds late open work" 'Per-project permissions'
+case "$BODY" in *'Users can log in and out'*) fail "a resolved ticket counted as overdue" ;; *) ok "resolved tickets are never overdue" ;; esac
+req carol GET /projects/GSD/components
+expect 200 "components exist with owning teams" '"owner_team":{'
+req carol GET /projects/GSD/templates
+expect 200 "templates exist" '"type":"bug"'
+req carol GET /projects/GSD/filters
+expect 200 "saved filters: personal and shared" 'My open work'
+case "$BODY" in *'"name":"Overdue"'*) ok "shared filters are visible to a contributor" ;; *) fail "the shared Overdue filter is missing" ;; esac
+req dave GET /projects/GSD/filters
+case "$BODY" in *'My open work'*) fail "a viewer can see someone else's personal filter" ;; *) ok "personal filters stay private" ;; esac
+
+# Workflow configuration needs maintainer or above.
+req carol POST /projects/GSD/workflow/statuses '{"name":"Smoke","category":"todo"}'
+expect 403 "contributor cannot add a stage"
+req dave PUT "/boards/$board_id/columns" '{"columns":[]}'
+expect 403 "viewer cannot reconfigure the board"
+req bob POST /projects/GSD/workflow/statuses '{"name":"Smoke","category":"todo"}'
+expect 201 "maintainer adds a stage"
+smoke_status="$(printf '%s' "$BODY" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)"
+req bob DELETE "/projects/GSD/workflow/statuses/$smoke_status"
+expect 204 "maintainer removes it again"
+
+# WEB has a strict workflow: moves follow the allowed transitions.
+req carol GET /projects/WEB/workflow
+expect 200 "workflow lists statuses and transitions" '"transitions":[{'
+done_id="$(id_of Done)"
+req carol POST "/tickets/WEB-3/transition" "{\"status_id\":$done_id}"
+expect 409 "a backlog ticket cannot jump straight to Done in WEB" 'does not allow'
+
+# Templates, checklists, and due dates on a new ticket.
+req carol POST /projects/GSD/tickets '{"title":"Smoke bug","type":"bug","due_date":"2031-05-06"}'
+expect 201 "a bug picks up its template's checklist" 'Reproduce the problem'
+bug_key="$(ticket_key GSD)"
+case "$BODY" in *'"due_date":"2031-05-06"'*) ok "due date is stored" ;; *) fail "due date missing: $BODY" ;; esac
+case "$BODY" in *'What happened?'*) ok "the template's description is used" ;; *) fail "template description missing" ;; esac
+item_id="$(printf '%s' "$BODY" | grep -o '"checklist":\[{"id":[0-9]*' | grep -o '[0-9]*$')"
+req carol PATCH "/tickets/$bug_key/checklist/$item_id" '{"done":true}'
+expect 200 "contributor ticks a checklist step" '"done":true'
+req dave PATCH "/tickets/$bug_key/checklist/$item_id" '{"done":false}'
+expect 403 "viewer cannot tick a step"
+req carol PATCH "/tickets/$bug_key" '{"due_date":null}'
+expect 200 "due date can be cleared" '"due_date":null'
+req carol GET "/tickets/$bug_key/history"
+expect 200 "checklist and due date changes are in the history" 'checked:'
+req bob DELETE "/tickets/$bug_key"
+expect 204 "cleanup: delete the smoke bug"
+
+# Time in stage is part of every ticket.
+req dave GET /tickets/GSD-3
+expect 200 "tickets carry status_since" '"status_since":"'
 
 # Clean up so the script can be re-run against the same demo data.
 for k in "$dave_key" "$admin_key" "$web_key"; do

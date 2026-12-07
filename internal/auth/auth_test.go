@@ -77,6 +77,9 @@ func TestAllowed(t *testing.T) {
 		{"maintainer cannot manage project", domain.RoleMember, domain.ProjectMaintainer, PermProjectManage, false},
 		{"project admin manages", domain.RoleMember, domain.ProjectAdmin, PermProjectManage, true},
 		{"org admin without role does anything", domain.RoleAdmin, none, PermProjectManage, true},
+		{"contributor cannot configure", domain.RoleMember, domain.ProjectContributor, PermConfigure, false},
+		{"maintainer configures", domain.RoleMember, domain.ProjectMaintainer, PermConfigure, true},
+		{"viewer cannot configure", domain.RoleMember, none, PermConfigure, false},
 		{"unknown role denied", domain.RoleMember, "owner", PermTicketWrite, false},
 		{"unknown permission denied", domain.RoleMember, domain.ProjectAdmin, Permission(99), false},
 	}

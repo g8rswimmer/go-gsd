@@ -28,6 +28,8 @@ make demo-smoke   # scripted API checks against the running stack
 make demo-down    # stop and delete all demo data
 ```
 
+The seed only loads into an empty database. After upgrading, run `make demo-down` first so the new demo data (boards, WIP limits, components, templates) is created.
+
 Demo logins (password `demo-password`): `admin@demo.test`, `bob@demo.test`, `carol@demo.test`, `dave@demo.test`. Per-phase demo scripts and test checklists are in [docs/demos/](docs/demos/).
 
 ## Running a published image

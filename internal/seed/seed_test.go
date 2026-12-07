@@ -2,6 +2,7 @@ package seed
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -103,5 +104,87 @@ func TestRunLoadsDemoDataIdempotently(t *testing.T) {
 	}
 	if wt, _, _ := st.ListTickets(ctx, web.ID, store.TicketFilter{}); len(wt) != len(webTickets) {
 		t.Errorf("WEB tickets = %d", len(wt))
+	}
+
+	// Phase 2: the GSD board has a column over its WIP limit, and one exactly at its limit.
+	boards, err := st.ListBoards(ctx, orgID, gsd.ID)
+	if err != nil || len(boards) != 1 {
+		t.Fatalf("GSD boards = %v, %v", boards, err)
+	}
+	view, err := st.BoardView(ctx, orgID, boards[0].ID, store.TicketFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wip := map[string]domain.BoardColumnView{}
+	for _, c := range view.Columns {
+		wip[c.Name] = c
+	}
+	if c := wip["Code Review"]; !c.WIPExceeded || c.WIPCount != 3 || c.WIPLimit == nil || *c.WIPLimit != 2 {
+		t.Errorf("Code Review should be over its limit of 2 with 3 tickets: %+v", c)
+	}
+	if c := wip["In Progress"]; c.WIPExceeded || c.WIPCount != 3 || c.WIPLimit == nil || *c.WIPLimit != 3 {
+		t.Errorf("In Progress should sit exactly at its limit of 3: %+v", c)
+	}
+	if view.BacklogCount != 2 {
+		t.Errorf("GSD backlog = %d, want 2", view.BacklogCount)
+	}
+
+	// Overdue work, due dates, components, and teams.
+	overdue, _, err := st.ListTickets(ctx, gsd.ID, store.TicketFilter{Due: "overdue"})
+	if err != nil || len(overdue) != 2 {
+		t.Fatalf("overdue tickets = %d (%v), want 2 (GSD-6 and GSD-12); the done one must not count", len(overdue), err)
+	}
+	comps, err := st.ListComponents(ctx, gsd.ID)
+	if err != nil || len(comps) != 3 {
+		t.Fatalf("components = %v, %v", comps, err)
+	}
+	api, err := st.GetTicket(ctx, gsd.ID, 2)
+	if err != nil || api.Component == nil || api.Component.Name != "API" || api.Team == nil || api.Team.Name != "Platform" {
+		t.Errorf("GSD-2 component/team = %+v / %+v (%v)", api.Component, api.Team, err)
+	}
+
+	// Templates fed the checklists; some steps are ticked.
+	tpls, err := st.ListTemplates(ctx, gsd.ID)
+	if err != nil || len(tpls) != 2 {
+		t.Fatalf("templates = %v, %v", tpls, err)
+	}
+	bug, err := st.GetTicket(ctx, gsd.ID, 7)
+	if err != nil || len(bug.Checklist) != 3 || !bug.Checklist[0].Done || bug.Checklist[1].Done {
+		t.Errorf("GSD-7 checklist = %+v (%v)", bug.Checklist, err)
+	}
+
+	// Time in stage: GSD-3 entered Code Review about six days ago.
+	review, err := st.GetTicket(ctx, gsd.ID, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(review.StatusSince); d < 5*24*time.Hour || d > 7*24*time.Hour {
+		t.Errorf("GSD-3 has been in its stage for %v, want about 6 days", d)
+	}
+
+	// Saved filters: Carol sees her own plus the two shared; Dave sees only the shared ones.
+	carol, _, _ := st.UserForLogin(ctx, orgID, ContributorEmail)
+	dave, _, _ := st.UserForLogin(ctx, orgID, ViewerEmail)
+	for who, want := range map[int64]int{carol.ID: 3, dave.ID: 2} {
+		fs, err := st.ListSavedFilters(ctx, gsd.ID, who)
+		if err != nil || len(fs) != want {
+			t.Errorf("saved filters for user %d = %d (%v), want %d", who, len(fs), err, want)
+		}
+	}
+
+	// WEB has a strict workflow: a backlog ticket cannot jump straight to Done.
+	wf, err := st.GetWorkflow(ctx, web.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doneID int64
+	for _, s := range wf.Statuses {
+		if s.Name == "Done" {
+			doneID = s.ID
+		}
+	}
+	var te *store.TransitionError
+	if _, err := st.TransitionTicket(ctx, web.ID, 3, carol.ID, doneID); !errors.As(err, &te) {
+		t.Errorf("WEB-3 Backlog -> Done: err = %v, want a transition error", err)
 	}
 }
