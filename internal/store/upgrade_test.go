@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/g8rswimmer/go-gsd/internal/domain"
+	"github.com/g8rswimmer/go-gsd/internal/metrics"
 )
 
 // TestUpgradeFromPhase1 builds a database at the Phase 1 schema, fills it with
@@ -206,6 +207,36 @@ func TestUpgradeFromPhase1(t *testing.T) {
 	if sprintCount != 0 || snapshotCount != 0 {
 		t.Errorf("sprints = %d, snapshots = %d after the upgrade; want none", sprintCount, snapshotCount)
 	}
+
+	// Phase 4: nothing is configured for cycle time (so the default applies), the
+	// deferral event type is accepted, and the reports cope with tickets that
+	// were inserted with no event history at all.
+	var cycleRows int
+	scan(&cycleRows, `SELECT count(*) FROM board_cycle_statuses`)
+	if cycleRows != 0 {
+		t.Errorf("%d cycle-time rows after the upgrade; want none", cycleRows)
+	}
+	for _, p := range projects {
+		boards, err := s.ListBoards(ctx, orgID, p.id)
+		if err != nil || len(boards) != 1 || len(boards[0].CycleStatusIDs) != 0 {
+			t.Fatalf("%s boards = %+v (%v)", p.key, boards, err)
+		}
+		in, err := s.MetricsInput(ctx, orgID, MetricsFilter{ProjectIDs: []int64{p.id}}, time.Now().UTC())
+		if err != nil {
+			t.Fatalf("%s metrics input: %v", p.key, err)
+		}
+		if len(in.Tickets) != len(p.statuses) {
+			t.Errorf("%s: %d tickets in the reports, want %d", p.key, len(in.Tickets), len(p.statuses))
+		}
+		today := metrics.Day(time.Now().UTC())
+		rng := metrics.Range{From: today.AddDate(0, 0, -30), To: today}
+		_ = metrics.CycleTimes(in, rng)
+		_ = metrics.CumulativeFlow(in, rng)
+		_ = metrics.TimeInStatus(in, rng)
+		_ = metrics.AverageAge(in)
+	}
+	exec(`INSERT INTO ticket_events (ticket_id, actor_id, type, field, old_value, new_value)
+	      SELECT id, reporter_id, 'deferred', 'due_date', '2026-01-01', '2026-01-08' FROM tickets LIMIT 1`)
 
 	// The downgrade path works too, so a bad deploy can be rolled back.
 	if _, err := provider.DownTo(ctx, 4); err != nil {

@@ -130,6 +130,16 @@ func New(d Deps) http.Handler {
 			r.Post("/sprints/{sprintID}/start", s.startSprint)
 			r.Post("/sprints/{sprintID}/complete", s.completeSprint)
 			r.Get("/boards/{boardID}/planning", s.planning)
+			r.Put("/boards/{boardID}/cycle-time-statuses", s.setCycleStatuses)
+			for name, h := range s.reportRoutes() {
+				r.Get("/metrics/"+name, h)
+			}
+			r.Get("/metrics/completion-rate", s.completionRate)
+			r.Get("/metrics/deferrals", s.deferrals)
+			r.Get("/metrics/velocity", s.velocity)
+			r.Get("/sprints/{sprintID}/progress", s.sprintProgress)
+			r.Get("/sprints/{sprintID}/report", s.sprintReport)
+			r.Get("/tickets/{ticketKey}/epic-report", s.epicReport)
 
 			r.Get("/projects/{key}/components", s.listComponents)
 			r.Post("/projects/{key}/components", s.createComponent)

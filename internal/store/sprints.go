@@ -487,6 +487,9 @@ func (s *Store) CompleteSprint(ctx context.Context, orgID, sprintID, actorID int
 			if err := sprintFieldEvent(ctx, tx, id, actorID, name, destName); err != nil {
 				return err
 			}
+			if err := deferralEvent(ctx, tx, id, actorID, sprintID, "sprint", name, destName); err != nil {
+				return err
+			}
 		}
 		if len(ids) > 0 {
 			if _, err := tx.Exec(ctx, `UPDATE tickets SET sprint_id = $2 WHERE sprint_id = $1 AND resolved_at IS NULL`, sprintID, destID); err != nil {
@@ -526,6 +529,14 @@ func (s *Store) ShiftSprintTimes(ctx context.Context, sprintID int64, d time.Dur
 		    completed_at = completed_at - make_interval(secs => $3),
 		    created_at = created_at - make_interval(secs => $3)
 		WHERE id = $1`, sprintID, int(d.Hours()/24), d.Seconds())
+	if err != nil {
+		return err
+	}
+	_, err = s.pool.Exec(ctx, `
+		UPDATE sprint_tickets_snapshot SET
+		    added_at = added_at - make_interval(secs => $2),
+		    removed_at = removed_at - make_interval(secs => $2)
+		WHERE sprint_id = $1`, sprintID, d.Seconds())
 	return err
 }
 
@@ -634,6 +645,11 @@ func (s *Store) RankTicket(ctx context.Context, orgID, projectID, number, actorI
 				}
 				if err := scopeEvent(ctx, tx, cur.ID, actorID, cur.Sprint.ID, "removed", pointsText(cur.Points), ""); err != nil {
 					return err
+				}
+				if cur.ResolvedAt == nil {
+					if err := deferralEvent(ctx, tx, cur.ID, actorID, cur.Sprint.ID, "sprint", cur.Sprint.Name, to); err != nil {
+						return err
+					}
 				}
 			}
 			if target != nil && target.State == domain.SprintActive {
@@ -816,4 +832,40 @@ func (s *Store) ListEpics(ctx context.Context, projectID int64) ([]domain.EpicPr
 		out = append(out, ep)
 	}
 	return out, rows.Err()
+}
+
+// SprintStamp is the exact timing of a sprint, for the seed.
+type SprintStamp struct {
+	StartedAt   time.Time
+	EndsOn      time.Time
+	CompletedAt *time.Time
+	// Added and Removed time the tickets (by id) that joined or left after the
+	// sprint started.
+	Added   map[int64]time.Time
+	Removed map[int64]time.Time
+}
+
+// StampSprint gives a sprint exact dates and times, and times its mid-sprint
+// scope changes. It exists for the demo seed only, like ShiftSprintTimes.
+func (s *Store) StampSprint(ctx context.Context, sprintID int64, st SprintStamp) error {
+	return s.inTx(ctx, func(tx txn) error {
+		if _, err := tx.Exec(ctx, `
+			UPDATE sprints SET starts_on = $2::timestamptz::date, ends_on = $3::date,
+			    started_at = $2::timestamptz, completed_at = $4::timestamptz,
+			    created_at = LEAST(created_at, $2::timestamptz - interval '3 days')
+			WHERE id = $1`, sprintID, st.StartedAt, st.EndsOn, st.CompletedAt); err != nil {
+			return err
+		}
+		for id, at := range st.Added {
+			if _, err := tx.Exec(ctx, `UPDATE sprint_tickets_snapshot SET added_at = $3 WHERE sprint_id = $1 AND ticket_id = $2`, sprintID, id, at); err != nil {
+				return err
+			}
+		}
+		for id, at := range st.Removed {
+			if _, err := tx.Exec(ctx, `UPDATE sprint_tickets_snapshot SET removed_at = $3 WHERE sprint_id = $1 AND ticket_id = $2`, sprintID, id, at); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

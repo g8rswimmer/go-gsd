@@ -1147,6 +1147,286 @@ paths:
         "400": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
 
+  /boards/{boardID}/cycle-time-statuses:
+    put:
+      summary: Choose the statuses whose first entry starts the cycle-time clock (maintainer)
+      description: An empty list restores the default, every in-progress-category status.
+      parameters: [{ $ref: "#/components/parameters/BoardID" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status_ids]
+              properties:
+                status_ids: { type: array, items: { type: integer, format: int64 } }
+      responses:
+        "200":
+          description: The board
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Board" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+  /metrics/throughput:
+    get:
+      summary: Tickets resolved per seven-day bucket (FR-33)
+      description: Buckets are runs of seven days ending on `to`, so a range always gives the same buckets. Days are UTC.
+      parameters: &reportParams
+        - { $ref: "#/components/parameters/ReportFrom" }
+        - { $ref: "#/components/parameters/ReportTo" }
+        - { $ref: "#/components/parameters/ReportProject" }
+        - { $ref: "#/components/parameters/ReportTeam" }
+        - { $ref: "#/components/parameters/ReportType" }
+      responses:
+        "200":
+          description: Throughput
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  range: { $ref: "#/components/schemas/ReportRange" }
+                  buckets:
+                    type: array
+                    items: { $ref: "#/components/schemas/ThroughputBucket" }
+        "400": { $ref: "#/components/responses/Problem" }
+  /metrics/cycle-time:
+    get:
+      summary: Cycle time of tickets resolved in the range, with the control chart's rolling average and band (FR-29, 34, 55, 59)
+      description: Cycle time runs from a ticket's first entry into a cycle-time status to its resolution. Tickets resolved without ever entering one are counted in `excluded`.
+      parameters:
+        - { $ref: "#/components/parameters/ReportFrom" }
+        - { $ref: "#/components/parameters/ReportTo" }
+        - { $ref: "#/components/parameters/ReportProject" }
+        - { $ref: "#/components/parameters/ReportTeam" }
+        - { $ref: "#/components/parameters/ReportType" }
+        - { $ref: "#/components/parameters/ReportBoard" }
+      responses:
+        "200":
+          description: The samples, their summary, and the rolling statistics
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/Distribution" }
+                  - type: object
+                    properties:
+                      range: { $ref: "#/components/schemas/ReportRange" }
+                      cycle_time_statuses: { type: array, items: { type: string } }
+        "400": { $ref: "#/components/responses/Problem" }
+  /metrics/lead-time:
+    get:
+      summary: Lead time (creation to resolution) of tickets resolved in the range (FR-30, 58)
+      parameters: *reportParams
+      responses:
+        "200":
+          description: The samples and their summary
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/Distribution" }
+                  - type: object
+                    properties:
+                      range: { $ref: "#/components/schemas/ReportRange" }
+        "400": { $ref: "#/components/responses/Problem" }
+  /metrics/cfd:
+    get:
+      summary: Cumulative flow diagram, tickets per status at the end of each day (FR-31)
+      parameters: *reportParams
+      responses:
+        "200":
+          description: One series per status, in workflow order
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  range: { $ref: "#/components/schemas/ReportRange" }
+                  dates: { type: array, items: { type: string, format: date } }
+                  series:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        status: { type: string }
+                        category: { type: string, enum: [todo, in_progress, done] }
+                        counts: { type: array, items: { type: integer } }
+        "400": { $ref: "#/components/responses/Problem" }
+  /metrics/time-in-status:
+    get:
+      summary: Time tickets spent in each status, with the bottleneck flagged (FR-32)
+      description: Intervals are clipped to the range and to now. The bottleneck is the in-progress status with the longest average visit among those entered at least `min_visits` times.
+      parameters: *reportParams
+      responses:
+        "200":
+          description: Per-status totals and averages
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  range: { $ref: "#/components/schemas/ReportRange" }
+                  min_visits: { type: integer }
+                  bottleneck: { type: string, nullable: true }
+                  statuses:
+                    type: array
+                    items: { $ref: "#/components/schemas/StatusTime" }
+        "400": { $ref: "#/components/responses/Problem" }
+  /metrics/created-vs-resolved:
+    get:
+      summary: Tickets created against tickets resolved per bucket (FR-58)
+      parameters: *reportParams
+      responses:
+        "200":
+          description: Buckets with the running difference
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  range: { $ref: "#/components/schemas/ReportRange" }
+                  buckets:
+                    type: array
+                    items: { $ref: "#/components/schemas/FlowBucket" }
+        "400": { $ref: "#/components/responses/Problem" }
+  /metrics/age:
+    get:
+      summary: Average age of unresolved tickets now, overall and by status (FR-58)
+      description: A snapshot of the present, so the date range does not apply.
+      parameters: *reportParams
+      responses:
+        "200":
+          description: The age report
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgeReport" }
+        "400": { $ref: "#/components/responses/Problem" }
+  /metrics/workload:
+    get:
+      summary: Open work per assignee now (FR-58)
+      description: A snapshot of the present, so the date range does not apply.
+      parameters: *reportParams
+      responses:
+        "200":
+          description: One row per assignee, then the unassigned work
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rows:
+                    type: array
+                    items: { $ref: "#/components/schemas/WorkloadRow" }
+        "400": { $ref: "#/components/responses/Problem" }
+  /metrics/completion-rate:
+    get:
+      summary: Completion against due dates by team or project, with deferrals (FR-49)
+      description: Covers tickets whose due date falls in the range. `rate` is on_time / (on_time + late + overdue), absent when nothing has come due. A ticket's team is the team that owns its component.
+      parameters:
+        - { $ref: "#/components/parameters/ReportFrom" }
+        - { $ref: "#/components/parameters/ReportTo" }
+        - { $ref: "#/components/parameters/ReportProject" }
+        - { $ref: "#/components/parameters/ReportTeam" }
+        - { $ref: "#/components/parameters/ReportType" }
+        - { name: group_by, in: query, schema: { type: string, enum: [team, project], default: team } }
+      responses:
+        "200":
+          description: One row per group
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  range: { $ref: "#/components/schemas/ReportRange" }
+                  group_by: { type: string, enum: [team, project] }
+                  rows:
+                    type: array
+                    items: { $ref: "#/components/schemas/CompletionRow" }
+        "400": { $ref: "#/components/responses/Problem" }
+  /metrics/deferrals:
+    get:
+      summary: Deferrals in the range, newest first (FR-50)
+      description: A deferral is a due date moved later or unfinished work leaving a running sprint (including carry-over at completion). At most 200 are returned; `total` is the full count.
+      parameters: *reportParams
+      responses:
+        "200":
+          description: The deferrals
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  range: { $ref: "#/components/schemas/ReportRange" }
+                  total: { type: integer }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Deferral" }
+        "400": { $ref: "#/components/responses/Problem" }
+  /metrics/velocity:
+    get:
+      summary: Points completed per closed sprint with a trailing average (FR-27)
+      description: Needs exactly one `project`. Without an explicit range, the latest twelve closed sprints.
+      parameters: *reportParams
+      responses:
+        "200":
+          description: Closed sprints, oldest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  window: { type: integer, description: Sprints in the trailing average }
+                  average: { type: number, description: The latest trailing average }
+                  sprints:
+                    type: array
+                    items: { $ref: "#/components/schemas/VelocityRow" }
+        "400": { $ref: "#/components/responses/Problem" }
+  /sprints/{sprintID}/progress:
+    get:
+      summary: Day-by-day burndown and burnup of a started sprint (FR-28, 57)
+      description: Scope, completed, and remaining points at the end of each UTC day, replayed from ticket history, so scope changes and re-estimates show. `ideal` is the straight line to zero at the end date.
+      parameters: [{ $ref: "#/components/parameters/SprintID" }]
+      responses:
+        "200":
+          description: The days
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sprint: { $ref: "#/components/schemas/Sprint" }
+                  committed: { type: integer }
+                  days:
+                    type: array
+                    items: { $ref: "#/components/schemas/SprintDay" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /sprints/{sprintID}/report:
+    get:
+      summary: The sprint report - completed, pushed back, added, and removed work (FR-57)
+      parameters: [{ $ref: "#/components/parameters/SprintID" }]
+      responses:
+        "200":
+          description: The report
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SprintReport" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /tickets/{ticketKey}/epic-report:
+    get:
+      summary: The epic report - progress, remaining and unestimated work, and the epic's tickets (FR-56)
+      parameters: [{ $ref: "#/components/parameters/TicketKey" }]
+      responses:
+        "200":
+          description: The report
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EpicReport" }
+        "404": { $ref: "#/components/responses/Problem" }
 components:
   securitySchemes:
     sessionCookie:
@@ -1168,6 +1448,12 @@ components:
     FilterID: { name: filterID, in: path, required: true, schema: { type: integer, format: int64 } }
     ItemID: { name: itemID, in: path, required: true, schema: { type: integer, format: int64 } }
     TemplateType: { name: type, in: path, required: true, schema: { $ref: "#/components/schemas/TicketType" } }
+    ReportFrom: { name: from, in: query, description: First day of the range (UTC). Default is 83 days before `to`, schema: { type: string, format: date } }
+    ReportTo: { name: to, in: query, description: Last day of the range (UTC), default today, schema: { type: string, format: date } }
+    ReportProject: { name: project, in: query, description: A project key; repeat for several. Default is every project, style: form, explode: true, schema: { type: array, items: { type: string } } }
+    ReportTeam: { name: team, in: query, description: Only tickets whose component is owned by this team, schema: { type: integer, format: int64 } }
+    ReportType: { name: type, in: query, description: A ticket type; repeat for several. Epics are never included, style: form, explode: true, schema: { type: array, items: { $ref: "#/components/schemas/TicketType" } } }
+    ReportBoard: { name: board_id, in: query, description: With one project, whose cycle-time statuses to use (default the project's oldest board), schema: { type: integer, format: int64 } }
     ComponentFilter: { name: component_id, in: query, schema: { type: integer, format: int64 } }
     TeamFilter: { name: team_id, in: query, description: Tickets whose component is owned by this team, schema: { type: integer, format: int64 } }
     EpicFilter: { name: epic, in: query, description: "An epic's key in this project (for example GSD-1): its children and their sub-tasks", schema: { type: string } }
@@ -1370,6 +1656,10 @@ components:
         project_key: { type: string }
         name: { type: string }
         type: { type: string, enum: [kanban, scrum] }
+        cycle_time_status_ids:
+          type: array
+          description: Statuses whose first entry starts the cycle-time clock; empty means every in-progress-category status
+          items: { type: integer, format: int64 }
         columns:
           type: array
           items: { $ref: "#/components/schemas/BoardColumn" }
@@ -1481,3 +1771,189 @@ components:
         done_points: { type: integer }
         remaining_points: { type: integer }
         unestimated_count: { type: integer }
+    ReportRange:
+      type: object
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        projects: { type: array, nullable: true, items: { type: string } }
+    Summary:
+      type: object
+      description: Durations in days
+      properties:
+        count: { type: integer }
+        mean: { type: number }
+        median: { type: number }
+        p85: { type: number, description: Nearest-rank 85th percentile }
+        min: { type: number }
+        max: { type: number }
+        std_dev: { type: number, description: Population standard deviation }
+    Sample:
+      type: object
+      properties:
+        key: { type: string }
+        title: { type: string }
+        type: { type: string }
+        resolved_at: { type: string, format: date-time }
+        days: { type: number }
+        average: { type: number, description: Rolling mean over `window` samples centred on this one }
+        lower: { type: number, description: Rolling mean minus one standard deviation, at least 0 }
+        upper: { type: number, description: Rolling mean plus one standard deviation }
+    Distribution:
+      type: object
+      properties:
+        samples:
+          type: array
+          description: Oldest resolution first
+          items: { $ref: "#/components/schemas/Sample" }
+        summary: { $ref: "#/components/schemas/Summary" }
+        window: { type: integer, description: 20% of the samples, odd, at least 5, never more than there are }
+        excluded: { type: integer, description: Resolved tickets with no cycle start (cycle time only) }
+    ThroughputBucket:
+      type: object
+      properties:
+        start: { type: string, format: date }
+        end: { type: string, format: date }
+        count: { type: integer }
+        points: { type: integer }
+    FlowBucket:
+      type: object
+      properties:
+        start: { type: string, format: date }
+        end: { type: string, format: date }
+        created: { type: integer }
+        resolved: { type: integer }
+        diff: { type: integer, description: created minus resolved }
+        cumulative: { type: integer, description: Running total of diff }
+    StatusTime:
+      type: object
+      properties:
+        status: { type: string }
+        category: { type: string, enum: [todo, in_progress, done] }
+        visits: { type: integer }
+        total_days: { type: number }
+        avg_days: { type: number, description: Average per visit }
+        bottleneck: { type: boolean }
+    AgeReport:
+      type: object
+      properties:
+        count: { type: integer }
+        mean_days: { type: number }
+        median_days: { type: number }
+        by_status:
+          type: array
+          items:
+            type: object
+            properties:
+              status: { type: string }
+              count: { type: integer }
+              avg_days: { type: number }
+              max_days: { type: number }
+        oldest:
+          type: array
+          description: The ten oldest unresolved tickets
+          items:
+            type: object
+            properties:
+              key: { type: string }
+              title: { type: string }
+              status: { type: string }
+              days: { type: number }
+    WorkloadRow:
+      type: object
+      properties:
+        assignee_id: { type: integer, format: int64, nullable: true }
+        name: { type: string }
+        open: { type: integer }
+        in_progress: { type: integer }
+        open_points: { type: integer }
+        unestimated: { type: integer }
+    CompletionRow:
+      type: object
+      properties:
+        group: { type: string }
+        due: { type: integer, description: Tickets whose due date falls in the range }
+        on_time: { type: integer }
+        late: { type: integer }
+        overdue: { type: integer }
+        upcoming: { type: integer }
+        rate: { type: number, nullable: true }
+        deferrals: { type: integer }
+    Deferral:
+      type: object
+      properties:
+        key: { type: string }
+        title: { type: string }
+        field: { type: string, enum: [due_date, sprint] }
+        from: { type: string }
+        to: { type: string }
+        at: { type: string, format: date-time }
+        actor: { type: string }
+    VelocityRow:
+      type: object
+      properties:
+        sprint_id: { type: integer, format: int64 }
+        name: { type: string }
+        starts_on: { type: string, format: date, nullable: true }
+        ends_on: { type: string, format: date, nullable: true }
+        completed_at: { type: string, format: date-time }
+        committed_points: { type: integer }
+        completed_points: { type: integer }
+        committed_count: { type: integer }
+        completed_count: { type: integer }
+        trailing_average: { type: number }
+    SprintDay:
+      type: object
+      properties:
+        date: { type: string, format: date }
+        scope: { type: integer, description: Points in the sprint at the end of the day }
+        completed: { type: integer }
+        remaining: { type: integer }
+        ideal: { type: number, nullable: true }
+    SprintReportTicket:
+      type: object
+      properties:
+        key: { type: string }
+        title: { type: string }
+        type: { type: string }
+        status: { type: string }
+        points: { type: integer, nullable: true }
+        committed: { type: boolean }
+    SprintReport:
+      type: object
+      properties:
+        sprint: { $ref: "#/components/schemas/Sprint" }
+        completed: { type: array, items: { $ref: "#/components/schemas/SprintReportTicket" } }
+        pushed_back: { type: array, items: { $ref: "#/components/schemas/SprintReportTicket" } }
+        added: { type: array, items: { $ref: "#/components/schemas/SprintReportTicket" } }
+        removed: { type: array, items: { $ref: "#/components/schemas/SprintReportTicket" } }
+        completed_points: { type: integer }
+        pushed_back_points: { type: integer }
+        added_points: { type: integer }
+        removed_points: { type: integer }
+    EpicReport:
+      allOf:
+        - { $ref: "#/components/schemas/EpicProgress" }
+        - type: object
+          properties:
+            children:
+              type: array
+              items:
+                type: object
+                properties:
+                  key: { type: string }
+                  title: { type: string }
+                  type: { type: string }
+                  status: { $ref: "#/components/schemas/StatusRef" }
+                  points: { type: integer, nullable: true }
+                  done: { type: boolean }
+                  assignee: { type: string }
+                  sprint: { type: string }
+            by_status:
+              type: array
+              items:
+                type: object
+                properties:
+                  status: { type: string }
+                  count: { type: integer }
+                  points: { type: integer }

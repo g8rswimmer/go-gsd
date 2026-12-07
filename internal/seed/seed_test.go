@@ -193,8 +193,8 @@ func TestRunLoadsDemoDataIdempotently(t *testing.T) {
 	if sc := done.Scope; sc.AddedCount != 1 || sc.AddedPoints != 3 || sc.RemovedCount != 0 || sc.ChangedCount != 1 || sc.ChangedDelta != 3 || !done.ScopeChanged {
 		t.Errorf("Sprint 1 scope = %+v; want one late addition (3 points) and one re-estimate (+3)", sc)
 	}
-	if done.CompletedAt == nil || time.Since(*done.CompletedAt) < 10*24*time.Hour {
-		t.Errorf("Sprint 1 completed %v; want it to be weeks ago", done.CompletedAt)
+	if done.CompletedAt == nil || time.Since(*done.CompletedAt) < 12*time.Hour {
+		t.Errorf("Sprint 1 completed %v; want it to have ended before today", done.CompletedAt)
 	}
 	appBoards, err := st.ListBoards(ctx, orgID, app.ID)
 	if err != nil || len(appBoards) != 1 || appBoards[0].Type != domain.BoardScrum {

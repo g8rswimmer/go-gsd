@@ -65,6 +65,13 @@ func loadBoard(ctx context.Context, q querier, orgID, boardID int64) (domain.Boa
 	if err != nil {
 		return b, notFound(err)
 	}
+	b.CycleStatusIDs = []int64{}
+	if err := q.QueryRow(ctx, `
+		SELECT COALESCE(array_agg(cs.status_id ORDER BY st.position, st.id), '{}')
+		FROM board_cycle_statuses cs JOIN statuses st ON st.id = cs.status_id
+		WHERE cs.board_id = $1`, boardID).Scan(&b.CycleStatusIDs); err != nil {
+		return b, fmt.Errorf("load cycle statuses: %w", err)
+	}
 	b.Columns = []domain.BoardColumn{}
 	rows, err := q.Query(ctx, `
 		SELECT c.id, c.name, c.position, c.wip_limit,
@@ -400,4 +407,47 @@ func (s *Store) BoardView(ctx context.Context, orgID, boardID int64, f TicketFil
 		}
 	}
 	return view, crows.Err()
+}
+
+// SetBoardCycleStatuses chooses the statuses whose first entry starts the
+// cycle-time clock (FR-55). They must belong to the board's project, and an
+// empty list restores the default (every in-progress-category status).
+func (s *Store) SetBoardCycleStatuses(ctx context.Context, orgID, boardID int64, statusIDs []int64) (domain.Board, error) {
+	err := s.inTx(ctx, func(tx txn) error {
+		b, err := loadBoard(ctx, tx, orgID, boardID)
+		if err != nil {
+			return err
+		}
+		wf, err := loadWorkflow(ctx, tx, b.ProjectID)
+		if err != nil {
+			return err
+		}
+		valid := map[int64]bool{}
+		for _, st := range wf.Statuses {
+			valid[st.ID] = true
+		}
+		seen := map[int64]bool{}
+		for _, id := range statusIDs {
+			if !valid[id] {
+				return invalidf("status %d is not in this project's workflow", id)
+			}
+			if seen[id] {
+				return invalidf("status %d is listed twice", id)
+			}
+			seen[id] = true
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM board_cycle_statuses WHERE board_id = $1`, boardID); err != nil {
+			return err
+		}
+		for _, id := range statusIDs {
+			if _, err := tx.Exec(ctx, `INSERT INTO board_cycle_statuses (board_id, status_id) VALUES ($1, $2)`, boardID, id); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return domain.Board{}, err
+	}
+	return loadBoard(ctx, s.pool, orgID, boardID)
 }

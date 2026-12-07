@@ -258,6 +258,84 @@ expect 200 "maintainer completes it, moving unfinished work to the backlog" '"ca
 req dave GET "/tickets/$one"
 expect 200 "carried tickets are back in the backlog" '"sprint":null'
 
+# ---- Phase 4: reports ----
+# The Payments project (PLT) has eight weeks of scripted history; these are the
+# values worked out by hand in docs/demos/phase-4.md. The range ends yesterday so
+# tickets still open do not add a sliver of time that changes by the hour.
+date_offset() { date -u -d "$1 days" +%F 2>/dev/null || date -u -v"${1}"d +%F; }
+yesterday="$(date_offset -1)"
+start="$(date_offset -83)"
+today_utc="$(date -u +%F)"
+range="project=PLT&from=$start&to=$yesterday"
+
+req dave GET "/metrics/cycle-time?$range"
+expect 200 "viewer reads cycle time: 23 finished tickets" '"count":23'
+case "$BODY" in *'"mean":8.04'*'"median":8'*'"p85":9'*) ok "cycle time: mean 8.04, median 8, 85th percentile 9" ;; *) fail "cycle time summary wrong: $BODY" ;; esac
+req dave GET "/metrics/lead-time?$range"
+expect 200 "lead time: mean 12.22 days" '"mean":12.22'
+req dave GET "/metrics/time-in-status?$range"
+expect 200 "Code Review is the bottleneck" '"bottleneck":"Code Review"'
+case "$BODY" in *'"avg_days":5.34'*) ok "its average is 5.34 days per visit" ;; *) fail "review average wrong: $BODY" ;; esac
+req dave GET "/metrics/throughput?$range"
+expect 200 "throughput has twelve weekly buckets" '"count":6'
+req dave GET "/metrics/cfd?$range"
+expect 200 "cumulative flow has a series per status" '"series"'
+req dave GET "/metrics/created-vs-resolved?$range"
+expect 200 "created vs resolved" '"cumulative"'
+req dave GET "/metrics/velocity?project=PLT"
+expect 200 "velocity: three closed sprints" '"completed_points":32'
+case "$BODY" in *'"trailing_average":28'*) ok "trailing average of the last three is 28" ;; *) fail "trailing average wrong: $BODY" ;; esac
+req dave GET "/metrics/workload?project=PLT"
+expect 200 "workload lists the unassigned work" '"name":"Unassigned"'
+req dave GET "/metrics/age?project=PLT"
+expect 200 "average age counts 13 unfinished tickets" '"count":13'
+req dave GET "/metrics/completion-rate?project=PLT&from=$start&to=$today_utc"
+expect 200 "completion rate by team" '"group":"Platform"'
+case "$BODY" in *'"rate":0.58'*'"rate":0.75'*) ok "Platform 58%, Web 75%" ;; *) fail "completion rates wrong: $BODY" ;; esac
+req dave GET "/metrics/deferrals?project=PLT"
+expect 200 "ten deferrals in the demo history" '"total":10'
+
+req dave GET /projects/PLT/sprints
+s4="$(id_of 'Sprint 4')"
+req dave GET "/sprints/$s4/progress"
+expect 200 "sprint 4 burndown commits 32 points" '"committed":32'
+req dave GET "/sprints/$s4/report"
+expect 200 "sprint report: two points added mid-sprint" '"added_points":2'
+req dave GET /tickets/PLT-1/epic-report
+expect 200 "epic report: the epic has nine tickets" '"total_count":9'
+req dave GET "/metrics/velocity"
+expect 400 "velocity needs one project"
+req dave GET "/metrics/cycle-time?project=NOPE"
+expect 400 "an unknown project is refused"
+req anon GET "/metrics/cycle-time"
+expect 401 "reports need a login"
+
+# Cycle-time statuses are a board setting for maintainers; this puts it back.
+req dave GET /projects/PLT/boards
+plt_board="$(printf '%s' "$BODY" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)"
+req dave GET /projects/PLT/workflow
+review_id="$(id_of 'Code Review')"
+req carol PUT "/boards/$plt_board/cycle-time-statuses" "{\"status_ids\":[$review_id]}"
+expect 403 "contributor cannot change the cycle-time statuses"
+req bob PUT "/boards/$plt_board/cycle-time-statuses" "{\"status_ids\":[$review_id]}"
+expect 200 "maintainer starts the clock at Code Review"
+req dave GET "/metrics/cycle-time?$range"
+expect 200 "cycle time follows the setting: mean 5.65" '"mean":5.65'
+req bob PUT "/boards/$plt_board/cycle-time-statuses" '{"status_ids":[]}'
+expect 200 "maintainer restores the default"
+req dave GET "/metrics/cycle-time?$range"
+expect 200 "back to mean 8.04" '"mean":8.04'
+
+# Deferrals are recorded as they happen: a due date pushed later, and carry-over.
+soon="$(date_offset 3)"; later="$(date_offset 5)"
+req carol PATCH "/tickets/$one" "{\"due_date\":\"$soon\"}"
+expect 200 "scratch ticket gets a due date (not a deferral)"
+req carol PATCH "/tickets/$one" "{\"due_date\":\"$later\"}"
+expect 200 "and then pushes it later"
+req dave GET "/metrics/deferrals?project=SMK"
+expect 200 "the push shows as a due-date deferral" '"field":"due_date"'
+case "$BODY" in *'"field":"sprint"'*) ok "and carrying work over shows as a sprint deferral" ;; *) fail "no sprint deferral: $BODY" ;; esac
+
 # Clean up so the script can be re-run against the same demo data.
 for k in "$dave_key" "$admin_key" "$web_key" "$one" "$two"; do
   req alice DELETE "/tickets/$k"
