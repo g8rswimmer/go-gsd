@@ -163,24 +163,24 @@ curl -b jar localhost:8080/api/v1/projects/GSD/integrations/github
 
 | Check | Requirement | Pass? |
 |-------|-------------|-------|
-| A merged pull request naming a ticket moves it to Done; an opened one moves it to Code Review; a redelivered event changes nothing | FR-37 | |
-| Branches, pull requests, and commits that name a ticket (in a branch, title, description, or message, in any case) are linked and shown on the ticket and in its history | FR-36 | |
-| A wrong or missing signature is refused; an unconfigured server answers 503 | FR-36, security | |
-| A project with no rules only links; rules only move a ticket forward and respect the workflow; a refused move still records the link | FR-37 | |
-| "Wait for every pull request" holds the merge move until none is open; "reopen" moves back only a ticket the integration finished | FR-47 | |
-| An outbound webhook is signed correctly, receives only subscribed events from after it was created, and shows each delivery in a log | FR-39 | |
-| A delivery that fails is retried with growing waits, fails after six tries, and can be sent again | FR-39 | |
-| A webhook cannot be aimed at a private or loopback address unless the operator allows it; non-http and credentialed URLs are refused | security | |
-| The signing secret is shown once and stored encrypted; webhooks cannot be added without `GSD_SECRET_KEY` | FR-39, security | |
-| Assignments, mentions, and comments notify the right people exactly once, never the person who did it; an ambiguous `@name` notifies nobody | FR-40 | |
-| The bell shows the unread count; marking read, marking all read, paging, and "unread only" work; nobody can read another's notifications | FR-40 | |
-| Reminders are one digest per person per day, each ticket once per due date; overdue 3+ days escalates once to the project's owners (not the assignee); a second run the same day sends nothing | FR-46 | |
-| The intake API creates tickets with a token, refuses bad or revoked tokens, and de-duplicates by key (skip or group), including under concurrent requests | FR-42 | |
-| Webhook and token management is for project admins only | FR-39, FR-42 | |
-| System accounts cannot sign in and are not listed as people | FR-36, FR-42 | |
-| An upgraded Phase 4 database migrates up and back down | migration | |
-| `make demo-smoke` passes (157 checks) | plan: demo gate | |
-| CI green, including the demo job | plan: Phase 5 exit | |
+| A merged pull request naming a ticket moves it to Done; an opened one moves it to Code Review; a redelivered event changes nothing | FR-37 | Y |
+| Branches, pull requests, and commits that name a ticket (in a branch, title, description, or message, in any case) are linked and shown on the ticket and in its history | FR-36 | Y |
+| A wrong or missing signature is refused; an unconfigured server answers 503 | FR-36, security | Y |
+| A project with no rules only links; rules only move a ticket forward and respect the workflow; a refused move still records the link | FR-37 | Y |
+| "Wait for every pull request" holds the merge move until none is open; "reopen" moves back only a ticket the integration finished | FR-47 | Y |
+| An outbound webhook is signed correctly, receives only subscribed events from after it was created, and shows each delivery in a log | FR-39 | Y |
+| A delivery that fails is retried with growing waits, fails after six tries, and can be sent again | FR-39 | Y |
+| A webhook cannot be aimed at a private or loopback address unless the operator allows it; non-http and credentialed URLs are refused | security | Y |
+| The signing secret is shown once and stored encrypted; webhooks cannot be added without `GSD_SECRET_KEY` | FR-39, security | Y |
+| Assignments, mentions, and comments notify the right people exactly once, never the person who did it; an ambiguous `@name` notifies nobody | FR-40 | Y |
+| The bell shows the unread count; marking read, marking all read, paging, and "unread only" work; nobody can read another's notifications | FR-40 | Y |
+| Reminders are one digest per person per day, each ticket once per due date; overdue 3+ days escalates once to the project's owners (not the assignee); a second run the same day sends nothing | FR-46 | Y |
+| The intake API creates tickets with a token, refuses bad or revoked tokens, and de-duplicates by key (skip or group), including under concurrent requests | FR-42 | Y |
+| Webhook and token management is for project admins only | FR-39, FR-42 | Y |
+| System accounts cannot sign in and are not listed as people | FR-36, FR-42 | Y |
+| An upgraded Phase 4 database migrates up and back down | migration | Y |
+| `make demo-smoke` passes (157 checks) | plan: demo gate | Y |
+| CI green, including the demo job | plan: Phase 5 exit | Y |
 
 ## Known limitations
 
