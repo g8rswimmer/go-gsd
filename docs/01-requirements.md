@@ -83,7 +83,7 @@ Priority: **P0** = MVP must, **P1** = MVP should, **P2** = post-MVP.
 ### 4.7a Jira-derived additions (see [05-research.md](05-research.md))
 - FR-52 (P0) Global transitions: a status can be marked reachable from any status.
 - FR-53 (P0) Reopening a done ticket clears `resolved_at`; time in reopened work is added to cycle time.
-- FR-54 (P0) Completing a sprint requires the project `maintainer` role (FR-65); sub-tasks must be done first; incomplete tickets go to backlog, a future sprint, or a new sprint. Done = ticket in a done-category status.
+- FR-54 (P0) Completing a sprint requires the project `maintainer` role (FR-65); sub-tasks must be done first; incomplete tickets go to backlog, a future sprint, or a new sprint. Done = ticket in a done-category status. *Implemented as: a finished ticket that still has unfinished sub-tasks blocks completion (see 02-architecture.md, section 5).*
 - FR-55 (P0) Cycle-time statuses are configurable per board (e.g. In Progress + Code Review).
 - FR-56 (P0) Epic panel on backlog; filter by epic; Epic Report (progress, remaining and unestimated work).
 - FR-57 (P1) Burnup chart and Sprint Report (completed vs pushed back, scope change).

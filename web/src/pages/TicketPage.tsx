@@ -11,13 +11,14 @@ import {
   type Component,
   type HistoryEvent,
   type Project,
+  type Sprint,
   type Ticket,
   type User,
   type Workflow,
 } from "../api";
 import { useAuth } from "../auth";
 import { TicketLink } from "../ticketLink";
-import { Avatar, DueBadge, ErrorNote, Field, Modal, Person, PriorityMark, StatusBadge, Tabs, errorMessage, fmtDuration, fmtTime, useLoad } from "../ui";
+import { Avatar, DueBadge, ErrorNote, Field, Modal, Person, PriorityMark, ScopeBadge, StatusBadge, Tabs, errorMessage, fmtDuration, fmtTime, useLoad } from "../ui";
 
 const projectKeyOf = (ticketKey: string) => ticketKey.slice(0, ticketKey.lastIndexOf("-"));
 const projectKey = projectKeyOf;
@@ -85,12 +86,14 @@ export function TicketDetail({
   const ticket = useLoad(() => api.ticket(ticketKey), [ticketKey]);
   const comments = useLoad(() => api.comments(ticketKey), [ticketKey]);
   const history = useLoad(() => api.history(ticketKey), [ticketKey]);
+  const sprints = useLoad(() => api.sprints(projectKey(ticketKey)), [ticketKey]);
   const [editing, setEditing] = useState(false);
 
   const refresh = () => {
     ticket.reload();
     comments.reload();
     history.reload();
+    sprints.reload();
     onChanged?.();
   };
   const close = () => {
@@ -117,6 +120,7 @@ export function TicketDetail({
         workflow={workflow}
         users={users}
         components={components}
+        sprints={sprints.data ?? []}
         comments={comments.data ?? []}
         commentsError={comments.error}
         history={history.data ?? []}
@@ -148,6 +152,7 @@ export function TicketDetail({
           workflow={workflow}
           users={users}
           components={components}
+          sprints={sprints.data ?? []}
           comments={comments.data ?? []}
           commentsError={comments.error}
           history={history.data ?? []}
@@ -173,10 +178,15 @@ function describe(ev: HistoryEvent, users: User[], components: Component[]): str
       return "created the ticket";
     case "comment_added":
       return "added a comment";
+    case "scope_changed":
+      if (ev.field === "added") return `added it to the sprint after the sprint started${ev.new_value ? ` (${ev.new_value} points)` : ""}`;
+      if (ev.field === "removed") return `removed it from the sprint after the sprint started${ev.old_value ? ` (it was ${ev.old_value} points)` : ""}`;
+      return `re-estimated it during the sprint from ${ev.old_value || "no"} to ${ev.new_value || "no"} points`;
     case "status_changed":
       return ev.from_status ? `moved it from ${ev.from_status.name} to ${ev.to_status?.name}` : `set the stage to ${ev.to_status?.name}`;
     case "field_changed": {
       if (ev.field === "description") return "updated the description";
+      if (ev.field === "sprint") return `moved it from ${ev.old_value || "the backlog"} to ${ev.new_value || "the backlog"}`;
       if (ev.field === "assignee") return `changed the assignee from ${userName(ev.old_value)} to ${userName(ev.new_value)}`;
       if (ev.field === "component") return `changed the component from ${componentName(ev.old_value)} to ${componentName(ev.new_value)}`;
       if (ev.field === "due_date") return `changed the due date from ${ev.old_value || "none"} to ${ev.new_value || "none"}`;
@@ -194,6 +204,7 @@ function TicketView(props: {
   workflow: Workflow;
   users: User[];
   components: Component[];
+  sprints: Sprint[];
   comments: Comment[];
   commentsError: string | null;
   history: HistoryEvent[];
@@ -358,6 +369,26 @@ function TicketView(props: {
               <dt>Type</dt><dd>{t.type}</dd>
               <dt>Priority</dt><dd><PriorityMark priority={t.priority} /> {t.priority}</dd>
               <dt>Story points</dt><dd>{t.points ?? <span className="muted">Not estimated</span>}</dd>
+              <dt>Sprint</dt>
+              <dd>
+                {editable && t.sprint?.state !== "closed" ? (
+                  <select
+                    aria-label="Sprint"
+                    value={t.sprint?.id ?? ""}
+                    onChange={(e) => run(() => api.rankTicket(t.key, { sprint_id: e.target.value ? Number(e.target.value) : null }))}
+                  >
+                    <option value="">Backlog</option>
+                    {props.sprints.filter((s) => s.state !== "closed").map((s) => (
+                      <option key={s.id} value={s.id}>{s.name}{s.state === "active" ? " (active)" : ""}</option>
+                    ))}
+                  </select>
+                ) : t.sprint ? (
+                  <>{t.sprint.name}{t.sprint.state === "closed" && <span className="muted"> (completed)</span>}</>
+                ) : (
+                  <span className="muted">Backlog</span>
+                )}
+                <ScopeBadge scope={t.scope_change} />
+              </dd>
               <dt>Component</dt><dd>{t.component?.name ?? <span className="muted">None</span>}</dd>
               <dt>Team</dt><dd>{t.team?.name ?? <span className="muted">None</span>}</dd>
               <dt>Due</dt><dd>{t.due_date ? <DueBadge ticket={t} /> : <span className="muted">No due date</span>}</dd>

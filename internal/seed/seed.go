@@ -38,7 +38,8 @@ var users = []userSpec{
 	{ViewerEmail, "Dave Viewer", domain.RoleMember},
 }
 
-// ticketSpec describes one demo ticket. due is days from today (nil for none);
+// ticketSpec describes one demo ticket. due is days from today (nil for none; keep overdue ones at -3 or earlier so
+// a one-day gap between server and viewer time zones cannot change them);
 // age is how many days ago the ticket entered its current stage, so the board
 // has believable time-in-stage values; ticks is how many checklist steps are done.
 type ticketSpec struct {
@@ -79,7 +80,7 @@ var gsdTickets = []ticketSpec{
 		parent: 3, status: "To Do", component: "Web UI", age: 2},
 	{typ: domain.TypeStory, title: "Per-project permissions", desc: "Contributors, maintainers, and project admins; everyone else can view.",
 		priority: domain.PriorityHighest, assignee: AdminEmail, reporter: AdminEmail, points: pts(5), labels: []string{"auth"},
-		parent: 1, status: "QA/Testing", comment: "Ready for QA.", component: "API", due: days(-1), age: 3, ticks: 2},
+		parent: 1, status: "QA/Testing", comment: "Ready for QA.", component: "API", due: days(-3), age: 3, ticks: 2},
 	{typ: domain.TypeBug, title: "Session cookie not cleared on logout in Safari", desc: "Reproduces on Safari 17.",
 		priority: domain.PriorityHigh, assignee: ContributorEmail, reporter: ViewerEmail, labels: []string{"auth", "browser"},
 		status: "To Do", component: "Web UI", due: days(1), age: 4, ticks: 1},
@@ -95,7 +96,7 @@ var gsdTickets = []ticketSpec{
 		parent: 1, status: "Code Review", component: "Web UI", due: days(0), age: 1, ticks: 0},
 	{typ: domain.TypeStory, title: "Workflow editor", desc: "Add, rename, and reorder statuses; control which moves are allowed.",
 		priority: domain.PriorityHigh, assignee: MaintainerEmail, reporter: AdminEmail, points: pts(8), labels: []string{"workflow"},
-		parent: 1, status: "In Progress", component: "API", due: days(-2), age: 5, ticks: 1},
+		parent: 1, status: "In Progress", component: "API", due: days(-4), age: 5, ticks: 1},
 }
 
 var webTickets = []ticketSpec{
@@ -104,7 +105,7 @@ var webTickets = []ticketSpec{
 		status: "In Progress", component: "Marketing site", due: days(4), age: 3},
 	{typ: domain.TypeBug, title: "Footer links return 404", desc: "Found while checking the sitemap.",
 		priority: domain.PriorityHigh, assignee: ContributorEmail, reporter: ViewerEmail, labels: []string{"content"},
-		status: "Code Review", component: "Marketing site", due: days(-1), age: 2},
+		status: "Code Review", component: "Marketing site", due: days(-3), age: 2},
 	{typ: domain.TypeTask, title: "Add analytics", desc: "",
 		priority: domain.PriorityLow, reporter: MaintainerEmail, status: "Backlog", age: 15},
 	{typ: domain.TypeTask, title: "Update team photos", desc: "",
@@ -166,7 +167,7 @@ func Run(ctx context.Context, st *store.Store, orgID int64, logger *slog.Logger)
 		return nil
 	}
 
-	gsd, err := st.CreateProject(ctx, orgID, "GSD", "Get Shit Done", teamID("Platform"), id(AdminEmail))
+	gsd, err := st.CreateProject(ctx, orgID, "GSD", "Get Shit Done", teamID("Platform"), id(AdminEmail), "")
 	if err != nil {
 		return err
 	}
@@ -176,7 +177,7 @@ func Run(ctx context.Context, st *store.Store, orgID int64, logger *slog.Logger)
 	if err := st.SetProjectMember(ctx, orgID, gsd.ID, id(ContributorEmail), domain.ProjectContributor); err != nil {
 		return err
 	}
-	web, err := st.CreateProject(ctx, orgID, "WEB", "Website", teamID("Web"), id(MaintainerEmail))
+	web, err := st.CreateProject(ctx, orgID, "WEB", "Website", teamID("Web"), id(MaintainerEmail), "")
 	if err != nil {
 		return err
 	}
@@ -184,6 +185,9 @@ func Run(ctx context.Context, st *store.Store, orgID int64, logger *slog.Logger)
 		return err
 	}
 
+	if err := loadScrumDemo(ctx, st, orgID, teamID, id); err != nil {
+		return err
+	}
 	if err := configureGSD(ctx, st, orgID, gsd, teamID, id); err != nil {
 		return err
 	}
@@ -216,7 +220,7 @@ func Run(ctx context.Context, st *store.Store, orgID int64, logger *slog.Logger)
 		}
 	}
 
-	logger.Info("demo data loaded", "users", len(users), "projects", 2, "password", DemoPassword)
+	logger.Info("demo data loaded", "users", len(users), "projects", 3, "password", DemoPassword)
 	return nil
 }
 
@@ -384,3 +388,155 @@ func pathTo(target string) []string {
 	}
 	return nil
 }
+
+// scrumTicket describes a ticket of the scrum demo project. epic is the 1-based
+// number of its parent epic (0 for none).
+type scrumTicket struct {
+	typ      domain.TicketType
+	title    string
+	points   *int
+	epic     int
+	assignee string
+	status   string // where it ends up before the sprint work below moves it
+}
+
+var appTickets = []scrumTicket{
+	{typ: domain.TypeEpic, title: "Onboarding", status: "In Progress"},                                       // 1
+	{typ: domain.TypeEpic, title: "Offline mode"},                                                            // 2
+	{typ: domain.TypeStory, title: "Sign-up screen", points: pts(5), epic: 1, assignee: ContributorEmail},    // 3
+	{typ: domain.TypeStory, title: "Email verification", points: pts(3), epic: 1, assignee: MaintainerEmail}, // 4
+	{typ: domain.TypeStory, title: "Welcome tour", points: pts(5), epic: 1, assignee: ContributorEmail},      // 5
+	{typ: domain.TypeBug, title: "Crash on rotate", points: pts(2), assignee: MaintainerEmail},               // 6
+	{typ: domain.TypeTask, title: "Push token refresh", points: pts(3), assignee: ContributorEmail},          // 7
+	{typ: domain.TypeStory, title: "Profile photo upload", points: pts(5), assignee: MaintainerEmail},        // 8
+	{typ: domain.TypeStory, title: "Cache recent items", points: pts(8), epic: 2},                            // 9
+	{typ: domain.TypeStory, title: "Sync conflict rules", points: pts(13), epic: 2},                          // 10
+	{typ: domain.TypeStory, title: "Offline banner", points: pts(3), epic: 2},                                // 11
+	{typ: domain.TypeStory, title: "Dark mode", points: pts(5)},                                              // 12
+	{typ: domain.TypeTask, title: "Accessibility audit"},                                                     // 13
+	{typ: domain.TypeStory, title: "Settings screen", points: pts(5)},                                        // 14
+	{typ: domain.TypeTask, title: "Release notes page", points: pts(2)},                                      // 15
+	{typ: domain.TypeStory, title: "Biometric login", points: pts(8), epic: 1},                               // 16
+	{typ: domain.TypeTask, title: "Analytics events"},                                                        // 17
+}
+
+// loadScrumDemo creates "Mobile App", a scrum project with a ranked backlog, one
+// closed sprint with real history (a late addition and a re-estimate during the
+// sprint, finished work, and carried-over work), and a planned sprint that is
+// ready to start.
+func loadScrumDemo(ctx context.Context, st *store.Store, orgID int64, teamID func(string) *int64, id func(string) int64) error {
+	app, err := st.CreateProject(ctx, orgID, "APP", "Mobile App", teamID("Platform"), id(AdminEmail), domain.BoardScrum)
+	if err != nil {
+		return err
+	}
+	if err := st.SetProjectMember(ctx, orgID, app.ID, id(MaintainerEmail), domain.ProjectMaintainer); err != nil {
+		return err
+	}
+	if err := st.SetProjectMember(ctx, orgID, app.ID, id(ContributorEmail), domain.ProjectContributor); err != nil {
+		return err
+	}
+	wf, err := st.GetWorkflow(ctx, app.ID)
+	if err != nil {
+		return err
+	}
+	statusID := map[string]int64{}
+	for _, s := range wf.Statuses {
+		statusID[s.Name] = s.ID
+	}
+
+	// All tickets first, in order, so the backlog starts ranked by creation.
+	made := make([]domain.Ticket, len(appTickets))
+	for i, sp := range appTickets {
+		in := store.CreateTicketInput{
+			OrgID: orgID, ProjectID: app.ID, ActorID: id(AdminEmail),
+			Type: sp.typ, Title: sp.title, Priority: domain.PriorityMedium, Points: sp.points,
+		}
+		if sp.epic > 0 {
+			k := made[sp.epic-1].Key
+			in.ParentKey = &k
+		}
+		if sp.assignee != "" {
+			a := id(sp.assignee)
+			in.AssigneeID = &a
+		}
+		if made[i], err = st.CreateTicket(ctx, in); err != nil {
+			return fmt.Errorf("create %q: %w", sp.title, err)
+		}
+	}
+	num := func(n int) int64 { return made[n-1].Number }
+	move := func(n int, status, actor string) error {
+		for _, step := range pathTo(status) {
+			if _, err := st.TransitionTicket(ctx, app.ID, num(n), id(actor), statusID[step]); err != nil {
+				return fmt.Errorf("move #%d to %q: %w", n, step, err)
+			}
+		}
+		return nil
+	}
+	put := func(n int, sprint *int64) error {
+		_, err := st.RankTicket(ctx, orgID, app.ID, num(n), id(MaintainerEmail), store.RankInput{SprintSet: true, SprintID: sprint})
+		return err
+	}
+	if err := move(1, "In Progress", AdminEmail); err != nil {
+		return err
+	}
+
+	// Sprint 1 ran two weeks, a month ago.
+	today := time.Now().UTC()
+	s1, err := st.CreateSprint(ctx, orgID, app.ID, "Sprint 1", "Sign-up and the first crash fixes", nil, nil)
+	if err != nil {
+		return err
+	}
+	s2, err := st.CreateSprint(ctx, orgID, app.ID, "Sprint 2", "Finish onboarding", ptr(today.Format("2006-01-02")), ptr(today.AddDate(0, 0, 13).Format("2006-01-02")))
+	if err != nil {
+		return err
+	}
+	for _, n := range []int{3, 4, 5, 6, 8} {
+		if err := put(n, &s1.ID); err != nil {
+			return err
+		}
+	}
+	if _, err := st.StartSprint(ctx, orgID, s1.ID, ptr(today.AddDate(0, 0, -14).Format("2006-01-02")), ptr(today.Format("2006-01-02"))); err != nil {
+		return err
+	}
+	// Mid-sprint: a ticket joins late and another is re-estimated (FR-64).
+	if err := put(7, &s1.ID); err != nil {
+		return err
+	}
+	bigger := 8
+	if _, err := st.UpdateTicket(ctx, orgID, app.ID, num(8), id(MaintainerEmail),
+		store.TicketPatch{Points: domain.Optional[int]{Set: true, Valid: true, Value: bigger}}, nil); err != nil {
+		return err
+	}
+	for _, f := range []struct {
+		n      int
+		status string
+		who    string
+	}{{3, "Done", ContributorEmail}, {4, "Done", MaintainerEmail}, {6, "Done", MaintainerEmail}, {7, "Done", ContributorEmail},
+		{5, "In Progress", ContributorEmail}, {8, "In Progress", MaintainerEmail}} {
+		if err := move(f.n, f.status, f.who); err != nil {
+			return err
+		}
+	}
+	// The unfinished work carries into Sprint 2.
+	if _, err := st.CompleteSprint(ctx, orgID, s1.ID, id(MaintainerEmail), store.CompleteDest{Kind: store.DestSprint, SprintID: s2.ID}); err != nil {
+		return err
+	}
+	// Two more tickets are planned into Sprint 2 from the backlog.
+	for _, n := range []int{14, 16} {
+		if err := put(n, &s2.ID); err != nil {
+			return err
+		}
+	}
+	// Give the closed sprint a past.
+	if err := st.ShiftSprintTimes(ctx, s1.ID, 15*24*time.Hour); err != nil {
+		return err
+	}
+	for _, n := range []int{3, 4, 5, 6, 7, 8} {
+		if err := st.ShiftTicketHistory(ctx, app.ID, num(n), 14*24*time.Hour); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func ptr[T any](v T) *T { return &v }

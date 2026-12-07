@@ -50,7 +50,7 @@ Gate steps: build tagged and image published, fresh `compose up` plus seed verif
 - Sprint completion rules and permission (FR-54), epic panel (FR-56)
 - Mid-sprint scope changes with indicator (FR-64)
 - **Exit:** a team can run a full sprint
-- **Demo artifact:** `demo-phase-3` build; seed adds a backlog, one closed sprint, and one planned sprint; script covers ranking, starting a sprint, a mid-sprint scope change showing the indicator, and completing a sprint with carry-over
+- **Demo artifact:** `demo-phase-3` build; seed adds a backlog, one closed sprint, and one planned sprint; script covers ranking, starting a sprint, a mid-sprint scope change showing the indicator, and completing a sprint with carry-over; see `docs/demos/phase-3.md`
 
 ## Phase 4 - Metrics (2 weeks)
 - Cycle time, lead time, throughput (FR-29, 30, 33)

@@ -28,7 +28,7 @@ func parseTicketFilter(q url.Values, projectKey string) (store.TicketFilter, err
 	}
 	for name, dst := range map[string]*int64{
 		"status_id": &f.StatusID, "assignee_id": &f.AssigneeID, "component_id": &f.ComponentID,
-		"team_id": &f.TeamID, "after": &f.After,
+		"team_id": &f.TeamID, "sprint_id": &f.SprintID, "after": &f.After,
 	} {
 		if v := q.Get(name); v != "" {
 			n, err := strconv.ParseInt(v, 10, 64)

@@ -78,11 +78,76 @@ export interface Ticket {
   component: { id: number; name: string } | null;
   team: { id: number; name: string } | null;
   checklist: ChecklistItem[];
+  rank: number;
+  sprint: SprintRef | null;
+  scope_change: TicketScope | null;
   status_since: string;
   created_at: string;
   updated_at: string;
   resolved_at: string | null;
 }
+export interface SprintRef {
+  id: number;
+  name: string;
+  state: "planned" | "active" | "closed";
+}
+export interface TicketScope {
+  kind: "added" | "repointed";
+  from: number | null;
+}
+export interface ScopeChange {
+  added_count: number;
+  added_points: number;
+  removed_count: number;
+  removed_points: number;
+  changed_count: number;
+  changed_delta: number;
+}
+export interface Sprint {
+  id: number;
+  name: string;
+  goal: string;
+  state: "planned" | "active" | "closed";
+  starts_on: string | null;
+  ends_on: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+  ticket_count: number;
+  points: number;
+  done_count: number;
+  done_points: number;
+  committed_count: number | null;
+  committed_points: number | null;
+  completed_count: number | null;
+  completed_points: number | null;
+  scope: ScopeChange;
+  scope_changed: boolean;
+}
+export interface SprintPlan {
+  sprint: Sprint;
+  tickets: Ticket[];
+  total: number;
+}
+export interface PlanningView {
+  sprints: SprintPlan[];
+  backlog: { tickets: Ticket[]; total: number; points: number; next_cursor: number | null };
+}
+export interface EpicProgress {
+  key: string;
+  title: string;
+  status: StatusRef;
+  total_count: number;
+  done_count: number;
+  total_points: number;
+  done_points: number;
+  remaining_points: number;
+  unestimated_count: number;
+}
+export type CompleteDestination =
+  | { destination: "backlog" }
+  | { destination: "sprint"; sprint_id: number }
+  | { destination: "new_sprint"; new_sprint: { name: string; goal?: string; starts_on?: string; ends_on?: string } };
+
 export interface Comment {
   id: number;
   author: UserRef;
@@ -92,7 +157,8 @@ export interface Comment {
 export interface HistoryEvent {
   id: number;
   actor: UserRef;
-  type: "created" | "field_changed" | "status_changed" | "comment_added";
+  type: "created" | "field_changed" | "status_changed" | "comment_added" | "scope_changed";
+  sprint_id?: number;
   field?: string;
   old_value?: string;
   new_value?: string;
@@ -151,6 +217,8 @@ export interface BoardView {
   board: Board;
   columns: BoardColumnView[];
   backlog_count: number;
+  /** The active sprint of a scrum board's project; null on a kanban board or when none is running. */
+  sprint: Sprint | null;
 }
 export interface ColumnInput {
   id?: number;
@@ -212,7 +280,8 @@ export const api = {
 
   projects: () => items<Project>("/projects"),
   project: (key: string) => get<Project>(`/projects/${key}`),
-  createProject: (key: string, name: string) => send<Project>("POST", "/projects", { key, name }),
+  createProject: (key: string, name: string, method: "kanban" | "scrum" = "kanban") =>
+    send<Project>("POST", "/projects", { key, name, method }),
   members: (key: string) => items<Member>(`/projects/${key}/members`),
   setMember: (key: string, userId: number, role: ProjectRole) =>
     send<void>("PUT", `/projects/${key}/members/${userId}`, { role }),
@@ -229,11 +298,25 @@ export const api = {
     send<void>("PUT", `/projects/${key}/workflow/transitions`, { transitions }),
 
   boards: (key: string) => items<Board>(`/projects/${key}/boards`),
-  createBoard: (key: string, name: string) => send<Board>("POST", `/projects/${key}/boards`, { name }),
+  createBoard: (key: string, name: string, type: "kanban" | "scrum" = "kanban") =>
+    send<Board>("POST", `/projects/${key}/boards`, { name, type }),
   renameBoard: (id: number, name: string) => send<Board>("PATCH", `/boards/${id}`, { name }),
   deleteBoard: (id: number) => send<void>("DELETE", `/boards/${id}`),
   setColumns: (id: number, columns: ColumnInput[]) => send<Board>("PUT", `/boards/${id}/columns`, { columns }),
   boardView: (id: number, query: URLSearchParams) => get<BoardView>(`/boards/${id}/view?${query.toString()}`),
+  planning: (id: number, query: URLSearchParams) => get<PlanningView>(`/boards/${id}/planning?${query.toString()}`),
+  sprints: (key: string) => items<Sprint>(`/projects/${key}/sprints`),
+  createSprint: (key: string, body: { name: string; goal?: string; starts_on?: string | null; ends_on?: string | null }) =>
+    send<Sprint>("POST", `/projects/${key}/sprints`, body),
+  updateSprint: (id: number, body: { name?: string; goal?: string; starts_on?: string | null; ends_on?: string | null }) =>
+    send<Sprint>("PATCH", `/sprints/${id}`, body),
+  deleteSprint: (id: number) => send<void>("DELETE", `/sprints/${id}`),
+  startSprint: (id: number, body: { starts_on?: string; ends_on?: string }) => send<Sprint>("POST", `/sprints/${id}/start`, body),
+  completeSprint: (id: number, body: CompleteDestination) =>
+    send<{ sprint: Sprint; destination: Sprint | null; carried_count: number }>("POST", `/sprints/${id}/complete`, body),
+  epics: (key: string) => items<EpicProgress>(`/projects/${key}/epics`),
+  rankTicket: (key: string, body: { sprint_id?: number | null; before?: string; after?: string }) =>
+    send<Ticket>("POST", `/tickets/${key}/rank`, body),
   boardBacklog: (id: number, query: URLSearchParams) => get<TicketList>(`/boards/${id}/backlog?${query.toString()}`),
 
   components: (key: string) => items<Component>(`/projects/${key}/components`),
@@ -278,6 +361,8 @@ export const canDelete = (p: Project) =>
   p.your_role === "admin" || p.your_role === "maintainer" || p.your_role === "project_admin";
 /** Workflow, board, component, and template configuration: maintainers and up. */
 export const canConfigure = canDelete;
+/** Creating, starting, and completing sprints: maintainers and up (FR-54). */
+export const canManageSprints = canDelete;
 export const canManage = (p: Project) => p.your_role === "admin" || p.your_role === "project_admin";
 
 /** Mirrors the server's rule: a move is allowed to a global target, along an explicit transition, or to the same status. */

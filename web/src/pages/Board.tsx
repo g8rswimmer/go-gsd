@@ -17,7 +17,8 @@ import {
 import { api, canEdit, canMove, type BoardColumnView, type BoardView, type Project, type Status, type Ticket, type Workflow } from "../api";
 import { TicketFilters, apiQuery } from "../components/TicketFilters";
 import { useProjectCtx } from "../project";
-import { Avatar, DueBadge, ErrorNote, Field, PriorityMark, errorMessage, fmtDuration, useLoad } from "../ui";
+import { Avatar, DueBadge, ErrorNote, Field, PriorityMark, ScopeBadge, errorMessage, fmtDuration, useLoad } from "../ui";
+import { SprintHeader } from "../components/SprintHeader";
 
 export function Board() {
   const { project, workflow, users, teams, components, token } = useProjectCtx();
@@ -149,16 +150,32 @@ function Columns({
 
   return (
     <>
-      <div className="board-meta">
-        <Link to={`/p/${project.key}/backlog`}>Backlog ({view.backlog_count})</Link>
-        {editable && <span className="muted"> · Drag a card to another column to change its stage.</span>}
-      </div>
+      {view.board.type === "scrum" && view.sprint && (
+        <SprintHeader sprint={view.sprint} project={project} onChanged={() => setTick((n) => n + 1)} />
+      )}
+      {view.board.type === "scrum" && !view.sprint && (
+        <section className="card idle-sprint" aria-label="No active sprint">
+          <h2>No active sprint</h2>
+          <p className="muted">
+            This board shows the work of the running sprint. Plan one from the backlog, then start it.
+          </p>
+          <Link to={`/p/${project.key}/backlog`} className="button">Plan a sprint</Link>
+          <p className="muted small">{view.backlog_count} unfinished tickets in the backlog.</p>
+        </section>
+      )}
+      {(view.board.type !== "scrum" || view.sprint) && (
+        <div className="board-meta">
+          <Link to={`/p/${project.key}/backlog`}>Backlog ({view.backlog_count})</Link>
+          {editable && <span className="muted"> · Drag a card to another column to change its stage.</span>}
+        </div>
+      )}
       {notice && (
         <p role={notice.kind === "error" ? "alert" : "status"} className={notice.kind === "error" ? "error" : "ok"}>
           {notice.text}
         </p>
       )}
       <ErrorNote error={loaded.error} />
+      {(view.board.type !== "scrum" || view.sprint) && (
       <DndContext
         sensors={sensors}
         onDragStart={onDragStart}
@@ -204,6 +221,7 @@ function Columns({
           ) : null}
         </DragOverlay>
       </DndContext>
+      )}
     </>
   );
 }
@@ -336,6 +354,7 @@ function CardBody({ ticket, link }: { ticket: Ticket; link: boolean }) {
         {ticket.assignee ? <Avatar user={ticket.assignee} small /> : <span className="muted small">Unassigned</span>}
         {ticket.points !== null && <span className="points" title="Story points">{ticket.points}</span>}
         <DueBadge ticket={ticket} />
+        <ScopeBadge scope={ticket.scope_change} />
         {ticket.checklist.length > 0 && (
           <span className="muted small" title="Checklist steps done">
             ☑ {done}/{ticket.checklist.length}

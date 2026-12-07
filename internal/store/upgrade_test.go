@@ -175,6 +175,38 @@ func TestUpgradeFromPhase1(t *testing.T) {
 		}
 	}
 
+	// Phase 3: every existing ticket got a distinct rank in creation order, so the
+	// backlog opens in a sensible order, and the sprint tables are ready and empty.
+	for _, p := range projects {
+		rows, err := pool.Query(ctx, `SELECT rank, number FROM tickets WHERE project_id = $1 ORDER BY number`, p.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var prev int64
+		var count int
+		for rows.Next() {
+			var rank, number int64
+			if err := rows.Scan(&rank, &number); err != nil {
+				t.Fatal(err)
+			}
+			if rank <= prev {
+				t.Errorf("%s: ticket %d has rank %d after %d; ranks must follow creation order", p.key, number, rank, prev)
+			}
+			prev = rank
+			count++
+		}
+		rows.Close()
+		if count != len(p.statuses) {
+			t.Errorf("%s: %d ranked tickets, want %d", p.key, count, len(p.statuses))
+		}
+	}
+	var sprintCount, snapshotCount int
+	scan(&sprintCount, `SELECT count(*) FROM sprints`)
+	scan(&snapshotCount, `SELECT count(*) FROM sprint_tickets_snapshot`)
+	if sprintCount != 0 || snapshotCount != 0 {
+		t.Errorf("sprints = %d, snapshots = %d after the upgrade; want none", sprintCount, snapshotCount)
+	}
+
 	// The downgrade path works too, so a bad deploy can be rolled back.
 	if _, err := provider.DownTo(ctx, 4); err != nil {
 		t.Fatalf("downgrade: %v", err)

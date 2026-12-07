@@ -13,6 +13,9 @@ const (
 	PermTicketDelete
 	// PermProjectManage: manage project membership and settings.
 	PermProjectManage
+	// PermSprintManage: create, edit, delete, start, and complete sprints
+	// (FR-54: maintainers and up).
+	PermSprintManage
 	// PermConfigure: configure the project's workflow, boards, components, and
 	// ticket templates (FR-65: maintainers and up).
 	PermConfigure
@@ -24,6 +27,7 @@ var minRole = map[Permission]domain.ProjectRole{
 	PermTicketDelete:  domain.ProjectMaintainer,
 	PermProjectManage: domain.ProjectAdmin,
 	PermConfigure:     domain.ProjectMaintainer,
+	PermSprintManage:  domain.ProjectMaintainer,
 }
 
 var roleRank = map[domain.ProjectRole]int{

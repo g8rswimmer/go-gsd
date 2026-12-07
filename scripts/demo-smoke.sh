@@ -50,7 +50,9 @@ expect 401 "wrong password is refused"
 
 login alice admin@demo.test
 login bob bob@demo.test
+bob_id="$LAST_ID"
 login carol carol@demo.test
+carol_id="$LAST_ID"
 login dave dave@demo.test
 dave_id="$LAST_ID"
 
@@ -108,7 +110,8 @@ req carol GET /projects/NOPE
 expect 404 "unknown project is a 404"
 
 # ---- Phase 2: boards, workflow, components, templates, checklists, filters ----
-today="$(date +%F)"
+# The seed computes due dates from the UTC date, so compare against UTC too.
+today="$(date -u +%F)"
 
 req dave GET /projects/GSD/boards
 expect 200 "viewer lists boards" '"type":"kanban"'
@@ -171,8 +174,92 @@ expect 204 "cleanup: delete the smoke bug"
 req dave GET /tickets/GSD-3
 expect 200 "tickets carry status_since" '"status_since":"'
 
+# ---- Phase 3: backlog ranking, sprints, scope changes ----
+end_date="$(date -u -d '+7 days' +%F 2>/dev/null || date -u -v+7d +%F)"
+
+# The demo data: a scrum project with a closed sprint, a planned one, and a ranked backlog.
+req dave GET /projects/APP/boards
+expect 200 "the scrum project has a scrum board" '"type":"scrum"'
+app_board="$(printf '%s' "$BODY" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)"
+req dave GET "/boards/$app_board/view"
+expect 200 "the sprint board is idle with no active sprint" '"sprint":null'
+req dave GET "/boards/$app_board/planning"
+expect 200 "viewer reads the planning view" 'Cache recent items'
+case "$BODY" in *'"name":"Sprint 2"'*) ok "the planned sprint is listed with the backlog" ;; *) fail "Sprint 2 missing from planning" ;; esac
+case "$BODY" in *'"name":"Onboarding"'*) fail "an epic is in the planning view" ;; *) ok "epics stay out of the backlog list" ;; esac
+req dave GET /projects/APP/sprints
+expect 200 "the closed sprint kept its numbers" '"completed_points":13'
+case "$BODY" in *'"scope_changed":true'*) ok "its mid-sprint scope change was kept" ;; *) fail "scope change missing from Sprint 1" ;; esac
+req dave GET /projects/APP/epics
+expect 200 "epics report progress" '"title":"Onboarding"'
+
+# Ranking is open to contributors, refused for viewers, and reversible.
+req dave POST /tickets/APP-17/rank '{"before":"APP-9"}'
+expect 403 "viewer cannot rank"
+req carol POST /tickets/APP-17/rank '{"before":"APP-9"}'
+expect 200 "contributor ranks a ticket to the top"
+req carol POST /tickets/APP-17/rank '{"after":"APP-15"}'
+expect 200 "and puts it back"
+req carol POST /projects/APP/sprints '{"name":"Not allowed"}'
+expect 403 "contributor cannot create a sprint"
+
+# The full lifecycle runs in a scratch scrum project, because a completed sprint cannot be undone.
+# The first run creates project SMK; later runs reuse it. `make demo-down` wipes it.
+req alice POST /projects '{"key":"SMK","name":"Smoke test project","method":"scrum"}'
+case "$STATUS" in 201 | 409) ok "scratch scrum project SMK is available" ;; *) fail "creating SMK: HTTP $STATUS $BODY" ;; esac
+req alice PUT "/projects/SMK/members/$bob_id" '{"role":"maintainer"}'
+expect 204 "scratch project: maintainer added"
+req alice PUT "/projects/SMK/members/$carol_id" '{"role":"contributor"}'
+expect 204 "scratch project: contributor added"
+# An interrupted earlier run can leave a sprint active, which would block this one: close it.
+req bob GET /projects/SMK/sprints
+leftover="$(printf '%s' "$BODY" | grep -o '"id":[0-9]*,"name":"[^"]*","goal":"[^"]*","state":"active"' | head -1 | grep -o '"id":[0-9]*' | cut -d: -f2 || true)"
+if [ -n "$leftover" ]; then
+  req bob POST "/sprints/$leftover/complete" '{"destination":"backlog"}'
+  expect 200 "cleanup: completed a sprint left active by an interrupted run"
+fi
+sprint_name="Smoke $(date +%s)"
+req carol POST /projects/SMK/sprints "{\"name\":\"$sprint_name\"}"
+expect 403 "contributor cannot create a sprint (scratch project)"
+req bob POST /projects/SMK/sprints "{\"name\":\"$sprint_name\"}"
+expect 201 "maintainer creates a sprint"
+sprint_id="$(printf '%s' "$BODY" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)"
+req carol POST /projects/SMK/tickets '{"title":"Smoke one","points":3}'
+expect 201 "scratch ticket one"
+one="$(ticket_key SMK)"
+req carol POST /projects/SMK/tickets '{"title":"Smoke two","points":5}'
+expect 201 "scratch ticket two"
+two="$(ticket_key SMK)"
+req carol POST "/tickets/$one/rank" "{\"sprint_id\":$sprint_id}"
+expect 200 "contributor moves a ticket into the planned sprint" "\"name\":\"$sprint_name\""
+req carol POST "/sprints/$sprint_id/start" "{\"ends_on\":\"$end_date\"}"
+expect 403 "contributor cannot start a sprint"
+req bob POST "/sprints/$sprint_id/start"
+expect 400 "a sprint cannot start without an end date" 'end date'
+req bob POST "/sprints/$sprint_id/start" "{\"ends_on\":\"$end_date\"}"
+expect 200 "maintainer starts the sprint" '"committed_points":3'
+req carol POST "/tickets/$two/rank" "{\"sprint_id\":$sprint_id}"
+expect 200 "a ticket can still be added mid-sprint" '"scope_change":{"kind":"added"'
+req dave GET "/sprints/$sprint_id"
+expect 200 "the sprint reports the scope change" '"scope_changed":true'
+case "$BODY" in *'"added_count":1'*) ok "with one ticket added" ;; *) fail "added_count wrong: $BODY" ;; esac
+case "$BODY" in *'"committed_points":3'*) ok "and the commitment unchanged" ;; *) fail "commitment changed: $BODY" ;; esac
+req bob POST /projects/SMK/sprints "{\"name\":\"$sprint_name second\"}"
+expect 201 "a second sprint can be planned"
+second_id="$(printf '%s' "$BODY" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)"
+req bob POST "/sprints/$second_id/start" "{\"ends_on\":\"$end_date\"}"
+expect 400 "only one sprint can be active" "$sprint_name"
+req bob DELETE "/sprints/$second_id"
+expect 204 "the extra planned sprint is deleted again"
+req carol POST "/sprints/$sprint_id/complete" '{"destination":"backlog"}'
+expect 403 "contributor cannot complete a sprint"
+req bob POST "/sprints/$sprint_id/complete" '{"destination":"backlog"}'
+expect 200 "maintainer completes it, moving unfinished work to the backlog" '"carried_count":2'
+req dave GET "/tickets/$one"
+expect 200 "carried tickets are back in the backlog" '"sprint":null'
+
 # Clean up so the script can be re-run against the same demo data.
-for k in "$dave_key" "$admin_key" "$web_key"; do
+for k in "$dave_key" "$admin_key" "$web_key" "$one" "$two"; do
   req alice DELETE "/tickets/$k"
   expect 204 "cleanup: delete $k"
 done

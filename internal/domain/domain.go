@@ -101,12 +101,32 @@ var DefaultWorkflow = []StatusSpec{
 	{"Done", CategoryDone},
 }
 
+// WorkflowFor returns the starting workflow for a project's way of working. A
+// scrum project has no "Backlog" stage: its backlog is a ranked list, and new
+// tickets start at To Do so sprint work always appears on the sprint board.
+func WorkflowFor(method string) []StatusSpec {
+	if method == BoardScrum {
+		return DefaultWorkflow[1:]
+	}
+	return DefaultWorkflow
+}
+
 // Event types recorded in a ticket's history.
 const (
 	EventCreated       = "created"
 	EventFieldChanged  = "field_changed"
 	EventStatusChanged = "status_changed"
 	EventCommentAdded  = "comment_added"
+	// EventScopeChanged marks a change to an active sprint's scope (FR-64): a
+	// ticket added, removed, or re-estimated after the sprint started.
+	EventScopeChanged = "scope_changed"
+)
+
+// Sprint states.
+const (
+	SprintPlanned = "planned"
+	SprintActive  = "active"
+	SprintClosed  = "closed"
 )
 
 // UserRef is a compact reference to a user.
@@ -253,6 +273,9 @@ type Ticket struct {
 	Component   *ComponentRef   `json:"component"`
 	Team        *TeamRef        `json:"team"`
 	Checklist   []ChecklistItem `json:"checklist"`
+	Rank        int64           `json:"rank"`
+	Sprint      *SprintRef      `json:"sprint"`
+	ScopeChange *TicketScope    `json:"scope_change"`
 	StatusSince time.Time       `json:"status_since"`
 	CreatedAt   time.Time       `json:"created_at"`
 	UpdatedAt   time.Time       `json:"updated_at"`
@@ -272,15 +295,16 @@ type Comment struct {
 // ids). For status_changed, From/To carry the statuses; From is nil for a
 // ticket's initial status.
 type Event struct {
-	ID    int64      `json:"id"`
-	Actor UserRef    `json:"actor"`
-	Type  string     `json:"type"`
-	Field string     `json:"field,omitempty"`
-	Old   string     `json:"old_value,omitempty"`
-	New   string     `json:"new_value,omitempty"`
-	From  *StatusRef `json:"from_status,omitempty"`
-	To    *StatusRef `json:"to_status,omitempty"`
-	At    time.Time  `json:"at"`
+	ID     int64      `json:"id"`
+	Sprint *int64     `json:"sprint_id,omitempty"`
+	Actor  UserRef    `json:"actor"`
+	Type   string     `json:"type"`
+	Field  string     `json:"field,omitempty"`
+	Old    string     `json:"old_value,omitempty"`
+	New    string     `json:"new_value,omitempty"`
+	From   *StatusRef `json:"from_status,omitempty"`
+	To     *StatusRef `json:"to_status,omitempty"`
+	At     time.Time  `json:"at"`
 }
 
 // Optional distinguishes an absent JSON field (Set false) from null (Set true,
@@ -454,6 +478,9 @@ type BoardView struct {
 	Board        Board             `json:"board"`
 	Columns      []BoardColumnView `json:"columns"`
 	BacklogCount int               `json:"backlog_count"`
+	// Sprint is the active sprint of a scrum board's project (nil when none is
+	// running, and always nil on a kanban board).
+	Sprint *Sprint `json:"sprint"`
 }
 
 // SavedFilter is a named set of ticket filter parameters.
@@ -529,7 +556,7 @@ func NormalizeChecklist(in []string) ([]string, error) {
 // FilterParamKeys are the ticket filter parameters a saved filter may hold.
 var FilterParamKeys = map[string]bool{
 	"q": true, "status_id": true, "assignee_id": true, "type": true, "label": true,
-	"component_id": true, "team_id": true, "epic": true, "due": true, "resolved": true,
+	"component_id": true, "team_id": true, "epic": true, "due": true, "resolved": true, "sprint_id": true,
 }
 
 // ValidateFilterParams checks a saved filter's parameters.
@@ -550,3 +577,121 @@ func ValidateFilterParams(p map[string]string) error {
 	}
 	return nil
 }
+
+// SprintRef is a compact sprint reference embedded in tickets.
+type SprintRef struct {
+	ID    int64  `json:"id"`
+	Name  string `json:"name"`
+	State string `json:"state"`
+}
+
+// TicketScope flags a ticket whose place in its sprint changed after the sprint
+// started. Kind is "added" (it joined late) or "repointed" (it was re-estimated;
+// From holds its points at the start, nil if it was unestimated).
+type TicketScope struct {
+	Kind string `json:"kind"`
+	From *int   `json:"from"`
+}
+
+// ScopeChange summarizes how a sprint's scope moved after it started (FR-64).
+// Points of added tickets are their current points; points of removed tickets
+// are what they were worth at the start; ChangedDelta is the net re-estimate of
+// committed tickets that stayed.
+type ScopeChange struct {
+	AddedCount    int `json:"added_count"`
+	AddedPoints   int `json:"added_points"`
+	RemovedCount  int `json:"removed_count"`
+	RemovedPoints int `json:"removed_points"`
+	ChangedCount  int `json:"changed_count"`
+	ChangedDelta  int `json:"changed_delta"`
+}
+
+// Any reports whether scope moved at all.
+func (c ScopeChange) Any() bool {
+	return c.AddedCount > 0 || c.RemovedCount > 0 || c.ChangedCount > 0
+}
+
+// Sprint is a time-boxed iteration. Count and point fields describe the tickets
+// in it now; the committed fields freeze what it started with (nil until it
+// starts); the completed fields freeze what finished (nil until it closes).
+type Sprint struct {
+	ID              int64       `json:"id"`
+	Name            string      `json:"name"`
+	Goal            string      `json:"goal"`
+	State           string      `json:"state"`
+	StartsOn        *string     `json:"starts_on"`
+	EndsOn          *string     `json:"ends_on"`
+	StartedAt       *time.Time  `json:"started_at"`
+	CompletedAt     *time.Time  `json:"completed_at"`
+	TicketCount     int         `json:"ticket_count"`
+	Points          int         `json:"points"`
+	DoneCount       int         `json:"done_count"`
+	DonePoints      int         `json:"done_points"`
+	CommittedCount  *int        `json:"committed_count"`
+	CommittedPoints *int        `json:"committed_points"`
+	CompletedCount  *int        `json:"completed_count"`
+	CompletedPoints *int        `json:"completed_points"`
+	Scope           ScopeChange `json:"scope"`
+	ScopeChanged    bool        `json:"scope_changed"`
+}
+
+// SprintPlan is a sprint with its tickets in rank order, for the planning view.
+type SprintPlan struct {
+	Sprint  Sprint   `json:"sprint"`
+	Tickets []Ticket `json:"tickets"`
+	Total   int      `json:"total"`
+}
+
+// BacklogPlan is the ranked list of work not in any sprint. NextCursor is the
+// rank to continue after, nil when there is no more.
+type BacklogPlan struct {
+	Tickets    []Ticket `json:"tickets"`
+	Total      int      `json:"total"`
+	Points     int      `json:"points"`
+	NextCursor *int64   `json:"next_cursor"`
+}
+
+// PlanningView is everything the scrum backlog page renders: the active and
+// planned sprints, then the backlog.
+type PlanningView struct {
+	Sprints []SprintPlan `json:"sprints"`
+	Backlog BacklogPlan  `json:"backlog"`
+}
+
+// EpicProgress summarizes an epic's work (FR-56): its children and their
+// sub-tasks. Remaining points count unresolved tickets that have an estimate;
+// UnestimatedCount counts unresolved tickets without one.
+type EpicProgress struct {
+	Key              string    `json:"key"`
+	Title            string    `json:"title"`
+	Status           StatusRef `json:"status"`
+	TotalCount       int       `json:"total_count"`
+	DoneCount        int       `json:"done_count"`
+	TotalPoints      int       `json:"total_points"`
+	DonePoints       int       `json:"done_points"`
+	RemainingPoints  int       `json:"remaining_points"`
+	UnestimatedCount int       `json:"unestimated_count"`
+}
+
+// ValidateSprintDates checks an optional start and end date pair (YYYY-MM-DD).
+func ValidateSprintDates(startsOn, endsOn *string) error {
+	var start, end time.Time
+	var err error
+	if startsOn != nil {
+		if start, err = time.Parse("2006-01-02", *startsOn); err != nil {
+			return fmt.Errorf("starts_on must be a date like 2026-12-31")
+		}
+	}
+	if endsOn != nil {
+		if end, err = time.Parse("2006-01-02", *endsOn); err != nil {
+			return fmt.Errorf("ends_on must be a date like 2026-12-31")
+		}
+	}
+	if startsOn != nil && endsOn != nil && end.Before(start) {
+		return fmt.Errorf("a sprint cannot end before it starts")
+	}
+	return nil
+}
+
+// RankGap is the spacing between ranks assigned to tickets.
+const RankGap int64 = 1 << 20

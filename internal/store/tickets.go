@@ -21,7 +21,13 @@ const ticketCols = `t.id, p.key, t.number, t.type, t.title, t.description, t.pri
        t.due_date, cp.id, cp.name, ct.id, ct.name,
        COALESCE((SELECT max(e.at) FROM ticket_events e WHERE e.ticket_id = t.id AND e.type = 'status_changed'), t.created_at),
        COALESCE((SELECT json_agg(json_build_object('id', c.id, 'text', c.text, 'done', c.done) ORDER BY c.position, c.id)
-                 FROM ticket_checklist_items c WHERE c.ticket_id = t.id), '[]'::json)`
+                 FROM ticket_checklist_items c WHERE c.ticket_id = t.id), '[]'::json),
+       t.rank, t.sprint_id, sp.name, sp.state,
+       CASE WHEN sn.ticket_id IS NULL OR sn.removed_at IS NOT NULL THEN NULL
+            WHEN NOT sn.committed THEN 'added'
+            WHEN (CASE WHEN sp.state = 'closed' THEN sn.points_at_end ELSE t.points END)
+                 IS DISTINCT FROM sn.points_at_start THEN 'repointed' END,
+       sn.points_at_start`
 
 const ticketFrom = `
 FROM tickets t
@@ -31,7 +37,9 @@ JOIN users r ON r.id = t.reporter_id
 LEFT JOIN users a ON a.id = t.assignee_id
 LEFT JOIN tickets pt ON pt.id = t.parent_id
 LEFT JOIN components cp ON cp.id = t.component_id
-LEFT JOIN teams ct ON ct.id = cp.owner_team_id`
+LEFT JOIN teams ct ON ct.id = cp.owner_team_id
+LEFT JOIN sprints sp ON sp.id = t.sprint_id
+LEFT JOIN sprint_tickets_snapshot sn ON sn.sprint_id = t.sprint_id AND sn.ticket_id = t.id`
 
 const ticketSelect = "SELECT " + ticketCols + ticketFrom
 
@@ -50,12 +58,18 @@ func scanTicketExtra(r scanner, extra ...any) (domain.Ticket, error) {
 		teamID        *int64
 		teamName      *string
 		checklistJSON []byte
+		sprintID      *int64
+		sprintName    *string
+		sprintState   *string
+		scopeKind     *string
+		scopeFrom     *int
 	)
 	dest := []any{&t.ID, &t.ProjectKey, &t.Number, &t.Type, &t.Title, &t.Description, &t.Priority,
 		&t.Status.ID, &t.Status.Name, &t.Status.Category,
 		&assigneeID, &assignee, &t.Reporter.ID, &t.Reporter.Name,
 		&parentNum, &t.Points, &t.CreatedAt, &t.UpdatedAt, &t.ResolvedAt, &t.Labels,
-		&due, &compID, &compName, &teamID, &teamName, &t.StatusSince, &checklistJSON}
+		&due, &compID, &compName, &teamID, &teamName, &t.StatusSince, &checklistJSON,
+		&t.Rank, &sprintID, &sprintName, &sprintState, &scopeKind, &scopeFrom}
 	if err := r.Scan(append(dest, extra...)...); err != nil {
 		return t, err
 	}
@@ -83,6 +97,15 @@ func scanTicketExtra(r scanner, extra ...any) (domain.Ticket, error) {
 	t.Checklist = []domain.ChecklistItem{}
 	if err := json.Unmarshal(checklistJSON, &t.Checklist); err != nil {
 		return t, fmt.Errorf("decode checklist: %w", err)
+	}
+	if sprintID != nil && sprintName != nil && sprintState != nil {
+		t.Sprint = &domain.SprintRef{ID: *sprintID, Name: *sprintName, State: *sprintState}
+	}
+	if scopeKind != nil {
+		t.ScopeChange = &domain.TicketScope{Kind: *scopeKind}
+		if *scopeKind == "repointed" {
+			t.ScopeChange.From = scopeFrom
+		}
 	}
 	return t, nil
 }
@@ -162,12 +185,13 @@ func (s *Store) CreateTicket(ctx context.Context, in CreateTicketInput) (domain.
 		err = tx.QueryRow(ctx, `
 			INSERT INTO tickets (org_id, project_id, number, type, title, description, priority,
 			                     status_id, assignee_id, reporter_id, parent_id, points,
-			                     due_date, component_id, resolved_at)
+			                     due_date, component_id, rank, resolved_at)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
+			        (SELECT COALESCE(max(rank), 0) + $15 FROM tickets WHERE project_id = $2),
 			        CASE WHEN (SELECT category FROM statuses WHERE id = $8) = 'done' THEN now() END)
 			RETURNING id`,
 			in.OrgID, in.ProjectID, number, in.Type, in.Title, description, in.Priority,
-			statusID, in.AssigneeID, in.ActorID, parentID, in.Points, due, in.ComponentID).Scan(&id)
+			statusID, in.AssigneeID, in.ActorID, parentID, in.Points, due, in.ComponentID, domain.RankGap).Scan(&id)
 		if err != nil {
 			return fmt.Errorf("insert ticket: %w", err)
 		}
@@ -332,6 +356,7 @@ type TicketFilter struct {
 	Label       string
 	Query       string // case-insensitive match on title or description
 	ComponentID int64
+	SprintID    int64  // tickets in this sprint
 	TeamID      int64  // the owning team of the ticket's component
 	Epic        int64  // number of an epic in the project: its children and their sub-tasks
 	Due         string // overdue, today, week, none, or has
@@ -379,6 +404,9 @@ func (f TicketFilter) conditions(args []any) ([]string, []any) {
 	}
 	if f.TeamID != 0 {
 		conds = append(conds, "cp.owner_team_id = "+arg(f.TeamID))
+	}
+	if f.SprintID != 0 {
+		conds = append(conds, "t.sprint_id = "+arg(f.SprintID))
 	}
 	if f.Epic != 0 {
 		n := arg(f.Epic)
@@ -491,6 +519,7 @@ func (s *Store) UpdateTicket(ctx context.Context, orgID, projectID, number, acto
 			sets   []string
 			args   []any
 			events []fieldEvent
+			scope  []fieldEvent // re-estimates of tickets in an active sprint (FR-64)
 		)
 		set := func(col string, v any) {
 			args = append(args, v)
@@ -567,6 +596,9 @@ func (s *Store) UpdateTicket(ctx context.Context, orgID, projectID, number, acto
 			if !samePoints(cur.Points, nv) {
 				set("points", nv)
 				events = append(events, fieldEvent{"points", pointsText(cur.Points), pointsText(nv)})
+				if cur.Sprint != nil && cur.Sprint.State == domain.SprintActive {
+					scope = append(scope, fieldEvent{"points", pointsText(cur.Points), pointsText(nv)})
+				}
 			}
 		}
 
@@ -642,6 +674,12 @@ func (s *Store) UpdateTicket(ctx context.Context, orgID, projectID, number, acto
 			}
 		}
 
+		for _, e := range scope {
+			if err := scopeEvent(ctx, tx, cur.ID, actorID, cur.Sprint.ID, e.field, e.old, e.new); err != nil {
+				return err
+			}
+		}
+
 		out, err = scanTicket(tx.QueryRow(ctx, ticketSelect+` WHERE t.id = $1`, cur.ID))
 		return err
 	})
@@ -652,6 +690,15 @@ func (s *Store) UpdateTicket(ctx context.Context, orgID, projectID, number, acto
 }
 
 type fieldEvent struct{ field, old, new string }
+
+// scopeEvent records a change to an active sprint's scope in a ticket's history.
+func scopeEvent(ctx context.Context, q querier, ticketID, actorID, sprintID int64, field, old, new string) error {
+	_, err := q.Exec(ctx, `
+		INSERT INTO ticket_events (ticket_id, actor_id, type, field, old_value, new_value, sprint_id)
+		VALUES ($1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, ''), $7)`,
+		ticketID, actorID, domain.EventScopeChanged, field, old, new, sprintID)
+	return err
+}
 
 // checkChildrenCompatible rejects a type change that would leave a ticket's
 // existing children invalid: a sub-task cannot have children, and an epic
@@ -873,7 +920,7 @@ func (s *Store) ListComments(ctx context.Context, projectID, number int64) ([]do
 func (s *Store) ListEvents(ctx context.Context, projectID, number int64) ([]domain.Event, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT e.id, u.id, u.name, e.type, COALESCE(e.field, ''), COALESCE(e.old_value, ''), COALESCE(e.new_value, ''),
-		       fs.id, fs.name, fs.category, ts.id, ts.name, ts.category, e.at
+		       fs.id, fs.name, fs.category, ts.id, ts.name, ts.category, e.at, e.sprint_id
 		FROM ticket_events e
 		JOIN tickets t ON t.id = e.ticket_id
 		JOIN users u ON u.id = e.actor_id
@@ -893,7 +940,7 @@ func (s *Store) ListEvents(ctx context.Context, projectID, number int64) ([]doma
 			fCategory, tCatego *domain.StatusCategory
 		)
 		if err := rows.Scan(&e.ID, &e.Actor.ID, &e.Actor.Name, &e.Type, &e.Field, &e.Old, &e.New,
-			&fID, &fName, &fCategory, &tID, &tName, &tCatego, &e.At); err != nil {
+			&fID, &fName, &fCategory, &tID, &tName, &tCatego, &e.At, &e.Sprint); err != nil {
 			return nil, fmt.Errorf("scan event: %w", err)
 		}
 		if fID != nil {

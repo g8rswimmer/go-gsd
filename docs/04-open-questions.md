@@ -68,6 +68,22 @@ Defaults chosen where the requirements were silent. Reverse any you disagree wit
 | P23 | A ticket opened from the board, backlog, or list shows in a modal whose state lives in the URL (`?ticket=KEY`), so it can be linked to and Back closes it. Closing while editing asks first. "Open as a page" leads to `/t/KEY`. | UI |
 | P24 | Settings is its own page (`/p/KEY/settings/...`) outside the project's Board/Backlog/All tickets tabs, with a "Back to project" menu instead of tabs and no New ticket button. | UI |
 
+## Phase 3 implementation decisions (please review)
+
+Defaults chosen where the requirements were silent. Reverse any you disagree with.
+
+| # | Decision | Where |
+|---|----------|-------|
+| P25 | Sprints belong to a **project**, not a board. A project has one backlog and at most one active sprint. A scrum board shows the active sprint; the Backlog tab is the planning view. | FR-22, FR-26 |
+| P26 | Contributors rank tickets and move them between the backlog and sprints, including into or out of a running sprint (flagged, not blocked). Maintainers and up create, edit, delete, start, and complete sprints. | FR-65, FR-54 |
+| P27 | Ranking is project-wide, with gapped integers and an automatic renumber when a gap runs out. New tickets go to the bottom. Ranking and moving never change a ticket's ETag. | FR-21 |
+| P28 | A scrum project has **no Backlog stage**: its workflow starts at To Do and its board shows every stage, so sprint work always appears on the board. Kanban projects are unchanged. | FR-26 |
+| P29 | Completing a sprint: finished tickets stay with it as history; unfinished ones go to the backlog, a planned sprint, or a new sprint. "Sub-tasks must be done first" is read as: a finished ticket with unfinished sub-tasks blocks completion. | FR-54 |
+| P30 | A scope change is any difference from the start-of-sprint snapshot (added, removed, re-estimated). Restoring the estimate or re-adding a removed ticket clears the flag. Re-estimating a late-added ticket is part of its addition, not a second change. | FR-64 |
+| P31 | Epics are left out of the planning backlog and managed from an epic panel that shows progress (done, points left, unestimated) and filters the work. The full Epic Report page is Phase 4. | FR-56 |
+| P32 | A sprint can start with no tickets; it needs an end date; the start date defaults to today; it may overrun its end date (the UI says "N days over"). | FR-22 |
+| P33 | New scrum projects are chosen on the Projects page ("Way of working"); a scrum board can also be added to any project from Settings, Board. | FR-26 |
+
 ## Open
 
 None. All questions are resolved; the next step is review and commit.
