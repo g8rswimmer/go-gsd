@@ -93,10 +93,11 @@ boards(id, org_id, project_id, name, type ENUM(scrum,kanban))   -- Phase 2: kanb
 board_columns(id, board_id, name, position, wip_limit NULL)     -- wip_limit is advisory
 column_statuses(board_id, column_id, status_id)                 -- UNIQUE(board_id, status_id)
 
-sprints(id, board_id, name, goal, state ENUM(planned,active,closed),
-        starts_at, ends_at, completed_at)
-sprint_tickets_snapshot(sprint_id, ticket_id, points_at_start, points_at_end,
-                        completed BOOL)
+sprints(id, org_id, project_id, name, goal, state ENUM(planned,active,closed),
+        starts_on DATE, ends_on DATE, started_at, completed_at)
+        -- UNIQUE(project_id, lower(name)); at most one 'active' per project
+sprint_tickets_snapshot(sprint_id, ticket_id, committed, points_at_start, added_at,
+                        removed_at, points_at_end, completed)
 
 integrations(id, kind, config_json, secret_ref)
 ticket_external_links(ticket_id, kind, external_id, url, state)
@@ -107,7 +108,7 @@ jobs(id, kind, payload, run_at, attempts, status)
 Key points:
 
 - **`ticket_events` is the source of truth for metrics.** Every status change writes a row in the same transaction as the ticket update. Cycle time, lead time, time-in-status, and CFD are all derived from it.
-- **Rank** uses a lexorank-style string (or fractional index) so reordering touches one row.
+- **Rank** is a project-wide `BIGINT` (smaller is higher) spaced 2^20 apart, so a reorder normally rewrites one row. Placing a ticket takes the midpoint of its new neighbors; when two neighbors have no room between them, the project's ranks are renumbered and the placement retried. New tickets go to the bottom. (A lexorank-style string was considered; integers are simpler to reason about and test, and renumbering is rare.)
 - **Ticket IDs**: `projects.next_ticket_num` incremented in the creating transaction (row lock) for gap-free `KEY-N`.
 - **History details (implemented in Phase 1).** Creating a ticket writes a `created` event and a `status_changed` event with `from_status_id` NULL, so time-in-status and flow metrics see a ticket's whole life. Status changes carry `from_status_id`/`to_status_id`; field changes carry text old/new values (assignee values are user ids; description changes record the event but not the text). Re-saving a ticket with no real change writes nothing. Deleting a ticket deletes its history by cascade.
 - **Sessions and users.** `users(id, org_id, email, name, password_hash, role)` with a unique `(org_id, lower(email))`; `sessions(token_hash, user_id, expires_at)` holds only token hashes. `teams` and `team_members` are org-scoped; `project_members` holds explicit project roles.
@@ -124,10 +125,11 @@ Key points:
   auto_close_rules(id, org_id, project_id, trigger, action)
   boards += cycle_time_status_ids  statuses += is_global_target BOOL
   ```
+- **Phase 3 tables (implemented).** `sprints`; `tickets.rank` (backfilled in creation order for existing tickets) and `tickets.sprint_id`; `sprint_tickets_snapshot`; `ticket_events.sprint_id` and the `scope_changed` event type. Sprints belong to a **project** (one backlog, one active sprint), not to a board: a scrum *board* is a view of the active sprint's tickets. Snapshot rows: `committed` (in the sprint when it started) with `points_at_start`; `added_at` for tickets that joined later; `removed_at` for tickets that left; and at completion `points_at_end` and `completed`. They are written when the sprint starts, when a ticket enters or leaves it while active, and when it completes, so later edits never rewrite a finished sprint. A closed sprint reads its points from `points_at_end`, an active one from the live tickets.
 - **Phase 2 tables (implemented).** `transitions`; `statuses.is_global_target`; `boards`/`board_columns`/`column_statuses`; `components(id, org_id, project_id, name, owner_team_id)`; `ticket_templates(project_id, type, body, checklist jsonb)`; `ticket_checklist_items(ticket_id, position, text, done)`; `saved_filters(id, org_id, project_id, owner_id, name, shared, params jsonb)`; `tickets.due_date` (a date, not an instant) and `tickets.component_id`. Saved filters hold the same query parameters the ticket list accepts, validated against a whitelist, and each is personal or shared with the project. The `boards += cycle_time_status_ids` and `tickets += dedupe_key, template_id, milestone_id` additions above are not built yet (they belong to later phases or are post-MVP). Templates are copied onto tickets, so no `template_id` is stored.
 - **Deferrals** are `ticket_events` of type `deferred` (due date moved later, removed from sprint or milestone), so deferral rates need no extra table.
 - **Filters** are structured JSON from the filter form, translated to a parameterized SQL `WHERE` (never string-concatenated). A query language can be layered on later by parsing into the same structure.
-- **Scope changes**: adding/removing a ticket or editing points while its sprint is `active` writes a `scope_changed` event (with points delta); the sprint header and burnup/Sprint Report read from these events and from `sprint_tickets_snapshot`.
+- **Scope changes** (implemented in Phase 3): adding or removing a ticket, or re-estimating one, while its sprint is `active` writes a `scope_changed` event (`field` = `added`, `removed`, or `points`, with `sprint_id`), alongside the ordinary `field_changed` event for the sprint assignment. The sprint's *scope summary* and each ticket's *flag* are not summed from events: they are computed by comparing the current sprint with the start-of-sprint snapshot (below), so putting a removed ticket back, or restoring an estimate, clears the flag. Events remain the audit trail and the input to Phase 4's sprint report.
 - **WIP limits** are soft: `wip_limit` is advisory, and the API returns a `wip_exceeded` flag per column rather than rejecting the move.
 
 ## 5. Workflow engine
@@ -149,6 +151,12 @@ New projects start flexible (every status is a global target). Upgraded Phase 1 
 **Templates and checklists.** One template per ticket type per project (a description and a list of steps). When a ticket is created without a description, the template body fills it in; when `checklist` is omitted, the template's steps become the ticket's checklist (an explicit list, even an empty one, wins). Templates are copied, never linked: editing or deleting a template does not change existing tickets. Checklist changes are recorded as `field_changed` events (`field = checklist`) but do not touch `updated_at`, so ticking a step never makes someone else's open edit form stale.
 
 **Time in status.** `status_since` is the time of the ticket's latest `status_changed` event (or its creation), computed in the ticket query, so editing other fields never resets it.
+
+**Sprints (Phase 3).** A sprint is `planned` (editable, deletable, takes tickets freely), `active` (one per project; takes and loses tickets as flagged scope changes), or `closed` (history). *Starting* needs an end date and no other active sprint; it freezes the commitment. *Completing* needs maintainer (FR-54): finished tickets stay with the closed sprint, and unfinished ones move to the backlog, a planned sprint, or a new sprint, each recorded in the ticket's history. A finished ticket that still has unfinished sub-tasks blocks completion (our reading of "sub-tasks must be done first"). Tickets in a closed sprint cannot be moved out of it, and a closed sprint cannot take new tickets. The sprint can overrun its end date; the UI says "N days over" and nothing is forced.
+
+**Backlog and ranking.** The scrum backlog is the project's unresolved, non-epic tickets in no sprint, in rank order, paged by rank. Moving a ticket between the backlog and sprints, and reordering it, is one operation (`POST /tickets/{key}/rank`) so the move and its position are atomic; the project row is locked for the duration so concurrent reorders and ticket creation serialize. Contributors may rank and move (FR-65); neither changes the ticket's `updated_at`, so planning never makes an open edit form stale.
+
+**Scrum boards.** A board of type `scrum` shows only the active sprint's tickets (every one, however long ago it finished, with no 14-day window), with WIP counts scoped to the sprint; with no sprint running it is empty and says so. A scrum project starts with a workflow *without* a "Backlog" stage (its backlog is a list, not a stage), so new tickets start at To Do and appear on the board once they are in a sprint; its default board shows every stage. A project can have kanban and scrum boards side by side; the Backlog tab follows the selected board's type.
 
 ## 6. Metrics design
 
@@ -195,14 +203,17 @@ PUT    /boards/{id}/columns                GET /boards/{id}/view | /backlog
 GET/POST /projects/{key}/components        PATCH/DELETE /components/{id}
 GET    /projects/{key}/templates           PUT/DELETE /projects/{key}/templates/{type}
 GET/POST /projects/{key}/filters           DELETE /filters/{id}
+GET/POST /projects/{key}/sprints           GET/PATCH/DELETE /sprints/{id}
+POST   /sprints/{id}/start | /complete     (complete: {destination: backlog|sprint|new_sprint, ...})
+POST   /tickets/{key}/rank                 {sprint_id?, before? | after?}
+GET    /boards/{id}/planning               sprints with tickets + ranked backlog (scrum boards)
+GET    /projects/{key}/epics               epic progress
 -- later phases
-POST   /boards/{id}/rank                   {ticket_id, before/after}
-GET/POST /boards/{id}/sprints              POST /sprints/{id}/start | /complete
 GET    /metrics/velocity|burndown|cycle-time|lead-time|cfd|time-in-status|throughput
 POST   /integrations/github/webhook
 ```
 
-Permissions: reading is open to every signed-in user. Contributors write tickets, comments, checklists, and transitions; maintainers also delete tickets and configure the workflow, boards, components, and templates; project admins also manage membership. Saved filters are personal preferences, so anyone may keep their own; sharing one with the project needs contributor.
+Permissions: reading is open to every signed-in user. Contributors write tickets, comments, checklists, and transitions, and rank tickets and move them between the backlog and sprints; maintainers also delete tickets, configure the workflow, boards, components, and templates, and create, edit, delete, start, and complete sprints; project admins also manage membership. Saved filters are personal preferences, so anyone may keep their own; sharing one with the project needs contributor.
 
 Conventions: JSON, cursor pagination, RFC 7807 problem responses, optimistic concurrency via `updated_at`/ETag on ticket PATCH.
 
