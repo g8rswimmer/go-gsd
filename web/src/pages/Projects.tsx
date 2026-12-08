@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
-import { ErrorNote, Field, errorMessage, useLoad } from "../ui";
+import { ErrorNote, Field, ScrollRegion, errorMessage, useLoad } from "../ui";
 
 const roleLabel = (r: string) => (r === "project_admin" ? "project admin" : r);
 
@@ -31,7 +31,7 @@ export function Projects() {
       {projects.loading && <p className="muted">Loading...</p>}
       {projects.data && projects.data.length === 0 && <p className="muted">No projects yet. Create the first one below.</p>}
       {projects.data && projects.data.length > 0 && (
-        <div className="table-wrap">
+        <ScrollRegion label="Projects">
         <table>
           <thead>
             <tr>
@@ -52,7 +52,7 @@ export function Projects() {
             ))}
           </tbody>
         </table>
-        </div>
+        </ScrollRegion>
       )}
 
       <h2>New project</h2>

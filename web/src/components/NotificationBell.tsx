@@ -33,9 +33,16 @@ export function NotificationBell() {
   }, [pathname]);
 
   return (
-    <Link to="/notifications" className="bell" aria-label={unread > 0 ? `Notifications, ${unread} unread` : "Notifications"}>
+    // The name is the visible text, so what a speech-control user says matches what is on screen.
+    <Link to="/notifications" className="bell">
       Notifications
-      {unread > 0 && <span className="badge" aria-hidden="true">{unread > 99 ? "99+" : unread}</span>}
+      {unread > 0 && (
+        <>
+          {" "}
+          <span className="badge">{unread > 99 ? "99+" : unread}</span>
+          <span className="sr-only"> unread</span>
+        </>
+      )}
     </Link>
   );
 }

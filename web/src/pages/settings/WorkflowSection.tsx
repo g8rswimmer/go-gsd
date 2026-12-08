@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { CATEGORIES, api, canConfigure, type Category, type Status, type Workflow } from "../../api";
 import { useProjectCtx } from "../../project";
-import { ErrorNote, Field, StatusBadge, errorMessage } from "../../ui";
+import { ErrorNote, Field, ScrollRegion, StatusBadge, errorMessage } from "../../ui";
 
 export function WorkflowSection() {
   const { project, workflow, reloadMeta } = useProjectCtx();
@@ -33,7 +33,7 @@ export function WorkflowSection() {
         (to do, in progress, done) drives metrics and decides when a ticket counts as resolved.
       </p>
       <ErrorNote error={error} />
-      <div className="table-wrap">
+      <ScrollRegion label="Statuses">
         <table>
           <thead>
             <tr>
@@ -96,7 +96,7 @@ export function WorkflowSection() {
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollRegion>
       <p className="muted small">
         A stage can only be deleted when no ticket is in it. Board columns left empty by a deletion are removed.
       </p>
@@ -180,7 +180,7 @@ function TransitionMatrix({ workflow, editable, onSave }: { workflow: Workflow; 
 
   return (
     <>
-      <div className="table-wrap">
+      <ScrollRegion label="Transitions">
         <table className="matrix">
           <thead>
             <tr>
@@ -218,7 +218,7 @@ function TransitionMatrix({ workflow, editable, onSave }: { workflow: Workflow; 
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollRegion>
       {editable && (
         <div className="row">
           <button

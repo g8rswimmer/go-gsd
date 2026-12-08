@@ -304,11 +304,14 @@ function Card({ ticket, editable }: { ticket: Ticket; editable: boolean }) {
   const onClick = (e: MouseEvent<HTMLElement>) => {
     if (!(e.target as HTMLElement).closest("a")) open(ticket.key);
   };
-  const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } = useDraggable({
+  const { attributes: dndAttributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } = useDraggable({
     id: `t-${ticket.id}`,
     data: { ticket },
     disabled: !editable,
   });
+  // dnd-kit marks the activator a button, but the card holds a link, and a link inside a button is
+  // not valid. The card is a focusable group that still lifts with Space or Enter.
+  const { role: _role, "aria-pressed": _pressed, ...attributes } = dndAttributes;
   if (!editable) {
     return (
       <div className="ticket-card clickable" onClick={onClick}>
@@ -327,6 +330,7 @@ function Card({ ticket, editable }: { ticket: Ticket; editable: boolean }) {
       className={`ticket-card draggable clickable${isDragging ? " dragging" : ""}`}
       onClick={onClick}
       {...attributes}
+      role="group"
       {...listeners}
       aria-label={`${ticket.key} ${ticket.title}`}
     >

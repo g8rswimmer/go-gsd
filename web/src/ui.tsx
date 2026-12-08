@@ -161,7 +161,7 @@ export function Avatar({ user, small = false }: { user: UserRef; small?: boolean
   return (
     <span
       className={small ? "avatar small" : "avatar"}
-      style={{ background: `hsl(${(user.id * 67) % 360} 45% 36%)` }}
+      style={{ background: `hsl(${(user.id * 67) % 360} 45% 32%)` }}
       aria-hidden="true"
     >
       {initials}
@@ -294,5 +294,30 @@ export function ScopeBadge({ scope }: { scope: TicketScope | null }) {
       <span aria-hidden="true">△ </span>
       {text}
     </span>
+  );
+}
+
+/**
+ * A table that scrolls sideways on a narrow screen. A scrollable area has to be
+ * reachable by keyboard, so it becomes a focusable, named region exactly while it
+ * overflows, and adds no tab stop when everything fits.
+ */
+export function ScrollRegion({ label, children }: { label: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [scrolls, setScrolls] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const check = () => setScrolls(el.scrollWidth > el.clientWidth + 1);
+    check();
+    const watch = new ResizeObserver(check);
+    watch.observe(el);
+    if (el.firstElementChild) watch.observe(el.firstElementChild);
+    return () => watch.disconnect();
+  }, []);
+  return (
+    <div ref={ref} className="table-wrap" {...(scrolls ? { tabIndex: 0, role: "region", "aria-label": label } : {})}>
+      {children}
+    </div>
   );
 }

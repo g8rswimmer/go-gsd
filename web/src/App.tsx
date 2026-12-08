@@ -37,6 +37,20 @@ function Shell() {
 
   return (
     <>
+      <a
+        href="#main"
+        className="skip-link"
+        onClick={(e) => {
+          e.preventDefault(); // focus the page's main area without changing the URL
+          const main = document.querySelector("main");
+          if (main) {
+            main.setAttribute("tabindex", "-1");
+            main.focus();
+          }
+        }}
+      >
+        Skip to content
+      </a>
       <header className="topbar">
         <Link to="/" className="brand">go-gsd</Link>
         <Link to="/reports">Reports</Link>

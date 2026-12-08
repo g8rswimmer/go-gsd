@@ -424,7 +424,7 @@ tbody th[scope="row"] { text-transform: none; font-weight: 600; letter-spacing: 
   background: var(--card); border: 1px solid var(--border); border-radius: 6px; padding: 0.6rem 0.9rem;
 }
 .notifications li.unread { border-left: 4px solid var(--accent); }
-.notifications li.read { opacity: 0.75; }
+.notifications li.read { border-left-color: transparent; }
 .notifications p { margin: 0 0 0.2rem; }
 .notifications blockquote { margin: 0.2rem 0 0.3rem; padding-left: 0.7rem; border-left: 3px solid var(--border); color: var(--muted); }
 .n-body { flex: 1; min-width: 0; cursor: default; overflow-wrap: anywhere; }
@@ -470,3 +470,8 @@ ul.chips li { border: 1px solid var(--border); border-radius: 999px; padding: 0.
 ul.chips button.link { display: inline; text-decoration: none; padding: 0 0.3rem; }
 .topbar a.me { color: inherit; text-decoration: none; }
 .topbar a.me:hover { text-decoration: underline; }
+
+/* Keyboard users can jump past the top bar. */
+.skip-link { position: absolute; left: 0.5rem; top: -4rem; z-index: 100; background: var(--card); color: var(--fg); border: 2px solid var(--accent); border-radius: 6px; padding: 0.4rem 0.8rem; }
+.skip-link:focus { top: 0.5rem; }
+main:focus { outline: none; }
