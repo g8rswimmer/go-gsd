@@ -154,11 +154,12 @@ Logs are JSON on standard error: one `request` line per request with `method`, `
 
 ## Performance
 
-The target (NFR-1): board interactions at the 95th percentile under **200 ms with 50,000 tickets and tens of concurrent people**. It is checked with two tools that ship in the binary, so you can repeat it on your own hardware:
+The target (NFR-1): board interactions at the 95th percentile under **200 ms with 50,000 tickets and tens of concurrent people**. That holds on a host with 4 or more CPUs (see [Sizing](#sizing)). It is checked with two tools that ship in the binary, so you can repeat it on your own hardware:
 
 ```sh
 make demo-load     # a LOAD project: 50,000 tickets, ~230,000 events, 26 closed sprints, a running one
 make demo-bench    # 30 simulated people for 30 seconds; fails if board p95 is over 200 ms
+                   # (USERS=10 BOARD_P95=500ms make demo-bench for a smaller host)
 ```
 
 (Without the demo stack: `gsd seed-load`, then `gsd bench --url https://your-host`. Never load test data into a production database.)
@@ -188,7 +189,7 @@ The reports line is the honest weak spot. In this mix a simulated person opens a
 
 Before the work described below, the same test (with the app run directly on the same laptop rather than in a container) gave board interactions a 95th percentile of **2.0 seconds** (Kanban board 2.2 s, planning 1.6 s, sprint board 1.3 s, moving a card 0.56 s) and everything else was slow with them, because the heavy calls kept the CPUs busy. Loading the `LOAD` project takes under two minutes in the container (about 20 seconds directly against a local Postgres).
 
-CI repeats the test with a looser 500 ms limit, because shared CI runners are slower and noisier than a real host, and the release gate holds the 200 ms target.
+CI and the release gate run the same test with 10 people and a 500 ms limit, because a GitHub runner has about 2 CPUs, shared with the database and the benchmark itself. That guards against regressions; it does not prove the 30-person figure, which is the reference run above.
 
 ### What made it fast
 
@@ -197,7 +198,19 @@ Measuring at 50,000 tickets found, and fixed:
 - **The board built a card for every ticket in a column** before cutting the column to its 100-card limit. It now ranks ticket ids first and builds cards only for the ones shown, and asks for "open or recently resolved" in a form an index answers: the board went from about 680 ms to under 30 ms for one person.
 - **Sprint counts read every ticket of every sprint, and the planning page asked for all 26 closed sprints it then threw away.** Counts now come from one covering index, closed sprints' frozen points are read from their snapshot without touching tickets, and the planning page asks only for the sprints it shows: from about 215 ms to 35 ms.
 - **Two partial indexes** (`tickets_open`, `tickets_resolved`) serve "open work" and "recently finished work" without reading the long tail of finished tickets; one covering index (`tickets_sprint_cover`) serves sprint totals.
-- **Reports replay a project's whole history** (50,000 tickets and 140,000 status changes at this scale), 200 to 400 ms each, enough for a handful of people opening reports to slow everyone. So at most two reports are computed at once, identical requests share one computation, and an answer is reused for up to 30 seconds unless something changed through the server. Boards and tickets stay quick while reports are loading; reports themselves are the slowest thing in the product, and the next step for a larger installation would be a rollup table (see the architecture notes).
+- **Reports replay a project's whole history** (50,000 tickets and 140,000 status changes at this scale), 200 to 400 ms each, enough for a handful of people opening reports to slow everyone. So only a few reports are computed at once (a quarter of the CPUs, one to four; two on the reference host), identical requests share one computation, and an answer is reused for up to 30 seconds unless something changed through the server. Boards and tickets stay quick while reports are loading; reports themselves are the slowest thing in the product, and the next step for a larger installation would be a rollup table (see the architecture notes).
+
+### Sizing
+
+Board speed depends on CPUs more than on anything else, because the app and the database both do real work for each request. The same 50,000-ticket test, with the whole stack limited to about 2 CPUs (a database container and an app container at one CPU each):
+
+| Hardware | People | Board interactions p95 | p99 |
+|----------|-------:|-----------------------:|----:|
+| 8 CPUs (the reference run) | 30 | 86 ms | 155 ms |
+| About 2 CPUs | 10 | 147 ms | 545 ms |
+| About 2 CPUs | 30 | 1.3 s | 1.7 s |
+
+So: **2 CPUs is comfortable for about 10 active people** on a 50,000-ticket project, and a small team's projects are far smaller than that. **For 30 active people, use 4 or more CPUs**, and give Postgres its share (see Tuning). On a small host the server computes one report at a time, so that reports leave the CPU to boards: the number of concurrent reports is a quarter of the CPUs, between one and four. If boards slow down while people are opening reports, that is the first thing to look at in `gsd_http_request_duration_seconds` by route.
 
 ### Tuning
 
@@ -208,7 +221,7 @@ Measuring at 50,000 tickets found, and fixed:
 
 ### Capacity
 
-Nothing is known to break below about 50,000 tickets in one project and 30 active people on 2 to 4 CPUs. The numbers say nothing about much larger projects, many hundreds of simultaneous people, or sustained heavy report use; those would need a rollup table for reports first and possibly read replicas. Neither is built.
+Nothing is known to break at 50,000 tickets in one project with 30 active people on 4 or more CPUs, or 10 on 2. The numbers say nothing about much larger projects, many hundreds of simultaneous people, or sustained heavy report use; those would need a rollup table for reports first and possibly read replicas. Neither is built.
 
 ## Accessibility
 

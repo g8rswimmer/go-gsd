@@ -86,7 +86,7 @@ func TestReportCacheOffStillComputes(t *testing.T) {
 }
 
 // Many people asking for the same report at once cause one computation, and
-// different reports never run more than maxReportsComputed at a time.
+// different reports never run more than reportSlots() at a time.
 func TestReportCacheCoalescesAndBounds(t *testing.T) {
 	var calls, running, peak atomic.Int32
 	release := make(chan struct{})
@@ -108,22 +108,22 @@ func TestReportCacheCoalescesAndBounds(t *testing.T) {
 		wg.Add(1)
 		go func() { defer wg.Done(); get(h, "/same") }()
 	}
-	for i := 0; i < 6; i++ { // and six different reports
+	for i := 0; i < 6; i++ { // and six different reports (more than there are slots)
 		wg.Add(1)
 		go func() { defer wg.Done(); get(h, "/other"+string(rune('a'+i))) }()
 	}
 	deadline := time.Now().Add(2 * time.Second)
-	for running.Load() < maxReportsComputed && time.Now().Before(deadline) {
+	for int(running.Load()) < reportSlots() && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	time.Sleep(50 * time.Millisecond) // let any extra computation start, if it is going to
-	if got := running.Load(); got != maxReportsComputed {
-		t.Errorf("%d computing at once, want exactly %d", got, maxReportsComputed)
+	if got := int(running.Load()); got != reportSlots() {
+		t.Errorf("%d computing at once, want exactly %d", got, reportSlots())
 	}
 	close(release)
 	wg.Wait()
-	if peak.Load() > maxReportsComputed {
-		t.Errorf("peak concurrency %d, limit %d", peak.Load(), maxReportsComputed)
+	if int(peak.Load()) > reportSlots() {
+		t.Errorf("peak concurrency %d, limit %d", peak.Load(), reportSlots())
 	}
 	if calls.Load() != 7 { // /same once, six others once each
 		t.Errorf("computations = %d, want 7", calls.Load())

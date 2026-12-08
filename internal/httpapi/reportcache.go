@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"net/http"
+	"runtime"
 	"strconv"
 	"sync"
 	"time"
@@ -21,10 +22,12 @@ import (
 // bumps a version that is part of the cache key. The time limit only bounds how long
 // another server instance's changes can go unseen.
 
-const (
-	maxCachedReports   = 256
-	maxReportsComputed = 2
-)
+const maxCachedReports = 256
+
+// reportSlots is how many reports may be computed at once: a quarter of the CPUs the
+// process may use, at least one and at most four, so reports leave the rest of the
+// machine to boards and tickets. (Go sizes GOMAXPROCS from the container's CPU limit.)
+func reportSlots() int { return min(4, max(1, runtime.GOMAXPROCS(0)/4)) }
 
 type cachedResponse struct {
 	status  int
@@ -44,7 +47,7 @@ type reportCache struct {
 }
 
 func newReportCache(ttl time.Duration, version func() uint64) *reportCache {
-	return &reportCache{version: version, ttl: ttl, now: time.Now, items: map[string]cachedResponse{}, slots: make(chan struct{}, maxReportsComputed)}
+	return &reportCache{version: version, ttl: ttl, now: time.Now, items: map[string]cachedResponse{}, slots: make(chan struct{}, reportSlots())}
 }
 
 // bufferedWriter records a response so it can be replayed to everyone waiting on it.

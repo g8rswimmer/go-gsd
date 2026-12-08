@@ -129,7 +129,7 @@ Run this last: it adds a `LOAD` project to the demo database.
 |---|------|----------|
 | 34 | `make demo-load` | "Created project LOAD: 50000 tickets, 232425 events, 41 users", in under two minutes |
 | 35 | Sign in as `load01@load.test` (password `load-password`) and open **LOAD** | Its board opens at once. Open its other board (LOAD has a Sprint board and a Flow board), the **Backlog**, and a ticket: each loads without a pause |
-| 36 | `make demo-bench` | 30 simulated people for 30 seconds against the full project. It prints a table of response times by call and ends with **PASS** when board interactions' 95th percentile is under 200 ms and nothing failed. The reference run on a laptop gave 86 ms (p99 155 ms); see `docs/operator-guide.md` |
+| 36 | `make demo-bench` (on a host with 4 or more CPUs; on a smaller one `USERS=10 BOARD_P95=500ms make demo-bench`) | 30 simulated people for 30 seconds against the full project. It prints a table of response times by call and ends with **PASS** when board interactions' 95th percentile is under 200 ms and nothing failed. The reference run on an 8-CPU laptop gave 86 ms (p99 155 ms); with about 2 CPUs, 10 people gave 147 ms. See "Sizing" in `docs/operator-guide.md` |
 | 37 | Open **LOAD, Reports** while the test is not running | Reports on 50,000 tickets take a few hundred milliseconds. They are the slowest part of the product and are limited so they cannot slow the boards |
 
 ## Part H: accessibility and operations
@@ -155,7 +155,7 @@ Run this last: it adds a `LOAD` project to the demo database.
 | Failed sign-ins, bad intake tokens, and bad webhook signatures are rate limited; a locked account answers 429 | NFR-4 |  |
 | Security headers are sent; scripts are limited to this server | NFR-4 |  |
 | `/metrics` is off without a token and shows requests, jobs, and the database pool with one; `/healthz` and `/readyz` work | NFR-8 |  |
-| At 50,000 tickets and 30 simulated people, board interactions' 95th percentile is under 200 ms with no errors | NFR-1 |  |
+| At 50,000 tickets and 30 simulated people on 4 or more CPUs, board interactions' 95th percentile is under 200 ms with no errors | NFR-1 |  |
 | The accessibility audit reports no violations on any page, either theme, either width | NFR-6 |  |
 | Boards work by keyboard alone, including moving a card | NFR-6 |  |
 | A backup restores into a fresh database with the same data | operability |  |
@@ -168,8 +168,9 @@ Run this last: it adds a `LOAD` project to the demo database.
 These are the limits of the MVP as a whole; the per-phase demos list the detail.
 
 - **Single organization, local accounts.** No SSO, no two-factor sign-in, no email (so no invitations, password-reset links, or email notifications), no Slack. See the requirements' out-of-scope list.
-- **Reports are the slowest thing.** They replay a project's history on every request (200 to 400 ms at 50,000 tickets), limited to two at a time and reused for up to 30 seconds. A rollup table is the next step for larger installations.
-- **Scale is tested to one project of 50,000 tickets and 30 active people.** Beyond that, nothing is promised.
+- **Reports are the slowest thing.** They replay a project's history on every request (200 to 400 ms at 50,000 tickets), limited to a few at a time (a quarter of the CPUs) and reused for up to 30 seconds. A rollup table is the next step for larger installations.
+- **Scale is tested to one project of 50,000 tickets and 30 active people on 4 or more CPUs** (10 people on 2). Beyond that, nothing is promised.
+- **The CI and release gates run 10 people at a 500 ms limit**, because a GitHub runner has about 2 CPUs; the 30-person, 200 ms figure is the reference run, repeated by `make demo-bench` on suitable hardware.
 - **Accessibility is audited automatically and by keyboard**, not yet with a screen-reader pass.
 - **Rate-limit counters are in memory**, per server instance, and cleared by a restart.
 - **No in-app audit trail** for administrators' actions; they are in the server log.

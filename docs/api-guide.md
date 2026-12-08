@@ -95,7 +95,7 @@ Moving a ticket into or out of a running sprint is allowed and recorded as a sco
 curl -b jar 'https://gsd.example.com/api/v1/metrics/cycle-time?project=GSD&from=2026-09-01&to=2026-11-30'
 ```
 
-Reports replay a project's history, which takes a few hundred milliseconds on a large project. So the server computes at most two at a time, and reuses an identical report for up to 30 seconds (`GSD_REPORT_CACHE`) until anything is changed through that server, after which the next request computes it afresh. A change made through a *different* server instance of the same installation can take up to 30 seconds to show.
+Reports replay a project's history, which takes a few hundred milliseconds on a large project. So the server computes only a few at a time, and reuses an identical report for up to 30 seconds (`GSD_REPORT_CACHE`) until anything is changed through that server, after which the next request computes it afresh. A change made through a *different* server instance of the same installation can take up to 30 seconds to show.
 
 ## Limits
 

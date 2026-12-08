@@ -46,12 +46,13 @@ demo-smoke:
 
 # Performance check (docs/operator-guide.md, "Performance"): a LOAD project of 50,000 tickets
 # with a year of history, then 30 simulated people against it. Fails if a board
-# interaction's 95th percentile is over 200 ms. TICKETS, DURATION, and BOARD_P95 can be set.
+# interaction's 95th percentile is over 200 ms. TICKETS, DURATION, USERS, and BOARD_P95 can be set.
+# Thirty people at 200 ms needs a host with 4 or more CPUs (docs/operator-guide.md, "Sizing").
 demo-load:
 	$(DEMO_COMPOSE) run --rm app seed-load --tickets $${TICKETS:-50000}
 
 demo-bench:
-	$(DEMO_COMPOSE) run --rm app bench --url http://app:8080 --duration $${DURATION:-30s} --board-p95 $${BOARD_P95:-200ms}
+	$(DEMO_COMPOSE) run --rm app bench --url http://app:8080 --duration $${DURATION:-30s} --users $${USERS:-30} --board-p95 $${BOARD_P95:-200ms}
 
 # Accessibility audit of every page, dark and light, desktop and phone (needs Chrome and a seeded demo).
 a11y:

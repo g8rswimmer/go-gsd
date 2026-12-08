@@ -4,7 +4,7 @@ This installs go-gsd on one Linux host with Docker, behind HTTPS, in about fifte
 
 ## What you need
 
-- A host with Docker and the Docker Compose plugin. 2 CPUs and 2 GB of memory is plenty for a team (the performance numbers in the operator guide were measured at 50,000 tickets and 30 active people).
+- A host with Docker and the Docker Compose plugin. 2 CPUs and 2 GB of memory suits about 10 active people, even on a project of 50,000 tickets; for 30 active people use 4 or more CPUs (the operator guide's "Sizing" has the measurements).
 - A DNS name pointing at the host, and ports 80 and 443 open to the internet. Caddy gets and renews the certificate by itself.
 - About 1 GB of disk to start. A year of history for a busy team is a few hundred megabytes of database.
 

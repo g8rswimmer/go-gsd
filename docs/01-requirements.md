@@ -116,7 +116,7 @@ Priority: **P0** = MVP must, **P1** = MVP should, **P2** = post-MVP.
 
 ## 5. Non-functional requirements
 
-- NFR-1 Board interactions under 200 ms p95 at 50k tickets and tens of concurrent users per install. Larger scale is explicitly not an MVP concern (no sharding, read replicas, or caching layers). *Measured at 86 ms with 30 simulated people (operator guide, "Performance"); reports are the slow part and are limited so they cannot slow the boards.*
+- NFR-1 Board interactions under 200 ms p95 at 50k tickets and tens of concurrent users per install. Larger scale is explicitly not an MVP concern (no sharding, read replicas, or caching layers). *Measured at 86 ms with 30 simulated people on 8 CPUs, 147 ms with 10 on about 2 (operator guide, "Performance" and "Sizing"); reports are the slow part and are limited so they cannot slow the boards.*
 - NFR-2 Single-binary Go server plus PostgreSQL; deployable by Docker Compose.
 - NFR-3 All state changes recorded immutably (audit/history); metrics derivable by replay.
 - NFR-4 Passwords hashed (argon2id/bcrypt); API protected by authN/authZ on every route. *Every route's required role is tested in both directions; sign-in, intake, and webhook endpoints are rate limited; the UI is served with a restrictive Content-Security-Policy (operator guide, "Security").*
