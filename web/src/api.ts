@@ -17,6 +17,7 @@ export interface User {
   email: string;
   name: string;
   role: OrgRole;
+  disabled?: boolean;
 }
 export interface UserRef {
   id: number;
@@ -521,6 +522,19 @@ export const api = {
   logout: () => send<void>("POST", "/auth/logout"),
   me: () => get<User>("/me"),
   users: () => items<User>("/users"),
+  allUsers: () => items<User>("/users?include_disabled=true"),
+  createUser: (u: { email: string; name: string; password: string; role: OrgRole }) => send<User>("POST", "/users", u),
+  updateUser: (id: number, patch: { name?: string; email?: string; role?: OrgRole }) =>
+    send<User>("PATCH", `/users/${id}`, patch),
+  setUserPassword: (id: number, password: string) => send<void>("PUT", `/users/${id}/password`, { password }),
+  disableUser: (id: number) => send<User>("POST", `/users/${id}/disable`),
+  enableUser: (id: number) => send<User>("POST", `/users/${id}/enable`),
+  updateMe: (name: string) => send<User>("PATCH", "/me", { name }),
+  changePassword: (current_password: string, new_password: string) =>
+    send<void>("PUT", "/me/password", { current_password, new_password }),
+  createTeam: (name: string) => send<Team>("POST", "/teams", { name }),
+  addTeamMember: (teamId: number, userId: number) => send<void>("POST", `/teams/${teamId}/members`, { user_id: userId }),
+  removeTeamMember: (teamId: number, userId: number) => send<void>("DELETE", `/teams/${teamId}/members/${userId}`),
   teams: () => items<Team>("/teams"),
 
   projects: () => items<Project>("/projects"),

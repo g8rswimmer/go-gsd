@@ -15,6 +15,8 @@ import { SettingsLayout } from "./pages/settings/SettingsLayout";
 import { IntegrationsSection } from "./pages/settings/IntegrationsSection";
 import { TemplatesSection } from "./pages/settings/TemplatesSection";
 import { WorkflowSection } from "./pages/settings/WorkflowSection";
+import { Account } from "./pages/Account";
+import { People } from "./pages/People";
 import { Notifications } from "./pages/Notifications";
 import { Reports } from "./pages/Reports";
 import { TicketPage } from "./pages/TicketPage";
@@ -38,9 +40,10 @@ function Shell() {
       <header className="topbar">
         <Link to="/" className="brand">go-gsd</Link>
         <Link to="/reports">Reports</Link>
+        {user.role === "admin" && <Link to="/people">People</Link>}
         <span className="spacer" />
         <NotificationBell />
-        <span>{user.name}{user.role === "admin" && <span className="label">admin</span>}</span>
+        <span><Link to="/account" className="me">{user.name}</Link>{user.role === "admin" && <span className="label">admin</span>}</span>
         <button className="secondary" onClick={() => void logout()}>Sign out</button>
       </header>
       <Routes>
@@ -53,6 +56,8 @@ function Shell() {
         </Route>
         <Route path="/reports" element={<Reports />} />
         <Route path="/notifications" element={<Notifications />} />
+        <Route path="/people" element={<People />} />
+        <Route path="/account" element={<Account />} />
         <Route path="/p/:key/settings" element={<SettingsLayout />}>
           <Route index element={<Navigate to="access" replace />} />
           <Route path="access" element={<AccessSection />} />
