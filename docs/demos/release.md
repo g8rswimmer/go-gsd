@@ -170,7 +170,7 @@ These are the limits of the MVP as a whole; the per-phase demos list the detail.
 - **Single organization, local accounts.** No SSO, no two-factor sign-in, no email (so no invitations, password-reset links, or email notifications), no Slack. See the requirements' out-of-scope list.
 - **Reports are the slowest thing.** They replay a project's history on every request (200 to 400 ms at 50,000 tickets), limited to a few at a time (a quarter of the CPUs) and reused for up to 30 seconds. A rollup table is the next step for larger installations.
 - **Scale is tested to one project of 50,000 tickets and 30 active people on 4 or more CPUs** (10 people on 2). Beyond that, nothing is promised.
-- **The CI and release gates run 10 people at a 500 ms limit**, because a GitHub runner has about 2 CPUs; the 30-person, 200 ms figure is the reference run, repeated by `make demo-bench` on suitable hardware.
+- **The CI and release gates run 10 people at a coarse 2 s limit**, because a GitHub runner has about 2 slow shared CPUs (10 people measured about 660 ms there); the 30-person, 200 ms figure is the reference run, repeated by `make demo-bench` on suitable hardware.
 - **Accessibility is audited automatically and by keyboard**, not yet with a screen-reader pass.
 - **Rate-limit counters are in memory**, per server instance, and cleared by a restart.
 - **No in-app audit trail** for administrators' actions; they are in the server log.

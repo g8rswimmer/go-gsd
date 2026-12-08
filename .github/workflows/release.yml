@@ -34,8 +34,9 @@ jobs:
           make demo-smoke
           make a11y
           make demo-load
-          # 10 people on a 2-CPU runner; the 30-person, 200 ms figure is for 4+ CPUs (operator guide, "Sizing")
-          USERS=10 BOARD_P95=500ms make demo-bench
+          # 10 people on a slow 2-CPU runner, held to a coarse limit that catches a real regression;
+          # the 30-person, 200 ms figure is the reference run on 4+ CPUs (operator guide, "Sizing")
+          USERS=10 BOARD_P95=2000ms make demo-bench
       - if: failure()
         run: docker compose -f deploy/demo/compose.yml logs
       - if: always()
