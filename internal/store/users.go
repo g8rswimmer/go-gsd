@@ -8,13 +8,13 @@ import (
 	"github.com/g8rswimmer/go-gsd/internal/domain"
 )
 
-const userCols = `u.id, u.org_id, u.email, u.name, u.role, u.created_at`
+const userCols = `u.id, u.org_id, u.email, u.name, u.role, u.created_at, u.disabled_at IS NOT NULL`
 
 type scanner interface{ Scan(dest ...any) error }
 
 func scanUser(r scanner) (domain.User, error) {
 	var u domain.User
-	err := r.Scan(&u.ID, &u.OrgID, &u.Email, &u.Name, &u.Role, &u.CreatedAt)
+	err := r.Scan(&u.ID, &u.OrgID, &u.Email, &u.Name, &u.Role, &u.CreatedAt, &u.Disabled)
 	return u, err
 }
 
@@ -25,9 +25,9 @@ func (s *Store) CreateUser(ctx context.Context, orgID int64, email, name, passwo
 	err := s.pool.QueryRow(ctx, `
 		INSERT INTO users (org_id, email, name, password_hash, role)
 		VALUES ($1, $2, $3, $4, $5)
-		RETURNING id, org_id, email, name, role, created_at`,
+		RETURNING id, org_id, email, name, role, created_at, false`,
 		orgID, email, name, passwordHash, role).
-		Scan(&u.ID, &u.OrgID, &u.Email, &u.Name, &u.Role, &u.CreatedAt)
+		Scan(&u.ID, &u.OrgID, &u.Email, &u.Name, &u.Role, &u.CreatedAt, &u.Disabled)
 	if isUnique(err) {
 		return domain.User{}, ErrConflict
 	}
@@ -42,9 +42,9 @@ func (s *Store) UserForLogin(ctx context.Context, orgID int64, email string) (do
 	var hash string
 	var u domain.User
 	err := s.pool.QueryRow(ctx, `
-		SELECT id, org_id, email, name, role, created_at, password_hash
-		FROM users u WHERE org_id = $1 AND lower(email) = lower($2) AND NOT u.system`, orgID, email).
-		Scan(&u.ID, &u.OrgID, &u.Email, &u.Name, &u.Role, &u.CreatedAt, &hash)
+		SELECT id, org_id, email, name, role, created_at, false, password_hash
+		FROM users u WHERE org_id = $1 AND lower(email) = lower($2) AND NOT u.system AND u.disabled_at IS NULL`, orgID, email).
+		Scan(&u.ID, &u.OrgID, &u.Email, &u.Name, &u.Role, &u.CreatedAt, &u.Disabled, &hash)
 	if err != nil {
 		return domain.User{}, "", notFound(err)
 	}
@@ -58,10 +58,12 @@ func (s *Store) UserByEmail(ctx context.Context, orgID int64, email string) (dom
 	return u, notFound(err)
 }
 
-// ListUsers returns the org's people ordered by name. System accounts are not people.
-func (s *Store) ListUsers(ctx context.Context, orgID int64) ([]domain.User, error) {
+// ListUsers returns the org's people ordered by name. System accounts are not
+// people. Disabled accounts are left out unless includeDisabled is set.
+func (s *Store) ListUsers(ctx context.Context, orgID int64, includeDisabled bool) ([]domain.User, error) {
 	rows, err := s.pool.Query(ctx,
-		`SELECT `+userCols+` FROM users u WHERE org_id = $1 AND NOT u.system ORDER BY lower(name), id`, orgID)
+		`SELECT `+userCols+` FROM users u WHERE org_id = $1 AND NOT u.system
+		 AND ($2 OR u.disabled_at IS NULL) ORDER BY lower(name), id`, orgID, includeDisabled)
 	if err != nil {
 		return nil, fmt.Errorf("list users: %w", err)
 	}
@@ -93,7 +95,7 @@ func (s *Store) UserBySession(ctx context.Context, tokenHash []byte) (domain.Use
 	u, err := scanUser(s.pool.QueryRow(ctx, `
 		SELECT `+userCols+`
 		FROM sessions se JOIN users u ON u.id = se.user_id
-		WHERE se.token_hash = $1 AND se.expires_at > now()`, tokenHash))
+		WHERE se.token_hash = $1 AND se.expires_at > now() AND u.disabled_at IS NULL`, tokenHash))
 	return u, notFound(err)
 }
 

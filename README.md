@@ -33,6 +33,8 @@ make demo-receiver                            # watch outbound webhooks arrive
 
 The seed only loads into an empty database. After upgrading, run `make demo-down` first so the new demo data (boards, sprints, eight weeks of ticket history for the reports) is created.
 
+Admins manage people under **People** in the top bar (add, edit, reset a password, disable). Anyone can change their own name and password under their name. If every admin is locked out, run `GSD_PASSWD_EMAIL=you@example.com GSD_NEW_PASSWORD=... gsd passwd` on the server.
+
 Demo logins (password `demo-password`): `admin@demo.test`, `bob@demo.test`, `carol@demo.test`, `dave@demo.test`. Per-phase demo scripts and test checklists are in [docs/demos/](docs/demos/).
 
 ## Running a published image

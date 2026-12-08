@@ -458,3 +458,15 @@ button.danger, .secondary.danger { color: var(--danger); border-color: var(--dan
 .endpoints > li, .webhook-form { justify-items: start; }
 .endpoints > li .row { justify-content: flex-start; }
 .integration .row { align-items: flex-end; }
+
+/* People and account */
+td.actions { white-space: nowrap; }
+td.actions button { margin-right: 0.35rem; }
+tr.disabled-row td { color: var(--muted); }
+.team { margin: 0.6rem 0; }
+.team h3 { margin: 0 0 0.4rem; }
+ul.chips { list-style: none; display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0 0 0.6rem; padding: 0; }
+ul.chips li { border: 1px solid var(--border); border-radius: 999px; padding: 0.1rem 0.3rem 0.1rem 0.6rem; display: inline-flex; gap: 0.3rem; align-items: center; }
+ul.chips button.link { display: inline; text-decoration: none; padding: 0 0.3rem; }
+.topbar a.me { color: inherit; text-decoration: none; }
+.topbar a.me:hover { text-decoration: underline; }

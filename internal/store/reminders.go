@@ -60,7 +60,7 @@ func (s *Store) remind(ctx context.Context, tx txn, orgID int64, now, today time
 		SELECT t.id, t.assignee_id, p.key, t.number, t.title, t.due_date
 		FROM tickets t
 		JOIN projects p ON p.id = t.project_id
-		JOIN users u ON u.id = t.assignee_id AND NOT u.system
+		JOIN users u ON u.id = t.assignee_id AND NOT u.system AND u.disabled_at IS NULL
 		WHERE p.org_id = $1 AND t.type <> 'epic' AND t.resolved_at IS NULL
 		  AND t.due_date IS NOT NULL AND t.due_date <= $2::date + 1
 		  AND NOT EXISTS (SELECT 1 FROM reminder_log r WHERE r.ticket_id = t.id AND r.due_date = t.due_date
@@ -166,8 +166,8 @@ func (s *Store) remind(ctx context.Context, tx txn, orgID int64, now, today time
 		into func(project, user int64)
 	}{
 		{`SELECT m.project_id, m.user_id FROM project_members m JOIN users u ON u.id = m.user_id
-		  WHERE u.org_id = $1 AND NOT u.system AND m.role IN ('maintainer', 'project_admin')`, func(p, u int64) { owners[p] = append(owners[p], u) }},
-		{`SELECT 0, id FROM users WHERE org_id = $1 AND NOT system AND role = 'admin'`, func(_, u int64) { orgAdmins = append(orgAdmins, u) }},
+		  WHERE u.org_id = $1 AND NOT u.system AND u.disabled_at IS NULL AND m.role IN ('maintainer', 'project_admin')`, func(p, u int64) { owners[p] = append(owners[p], u) }},
+		{`SELECT 0, id FROM users WHERE org_id = $1 AND NOT system AND disabled_at IS NULL AND role = 'admin'`, func(_, u int64) { orgAdmins = append(orgAdmins, u) }},
 	} {
 		r, err := tx.Query(ctx, q.sql, orgID)
 		if err != nil {
@@ -245,7 +245,7 @@ func (s *Store) sendDigest(ctx context.Context, tx txn, orgID, userID int64, kin
 	}
 	tag, err := tx.Exec(ctx, `
 		INSERT INTO notifications (org_id, user_id, type, data, created_at)
-		SELECT $1, u.id, $3, $4, $5 FROM users u WHERE u.id = $2 AND u.org_id = $1 AND NOT u.system`, orgID, userID, kind, raw, now)
+		SELECT $1, u.id, $3, $4, $5 FROM users u WHERE u.id = $2 AND u.org_id = $1 AND NOT u.system AND u.disabled_at IS NULL`, orgID, userID, kind, raw, now)
 	if err != nil {
 		return false, err
 	}

@@ -41,7 +41,7 @@ func notify(ctx context.Context, q querier, orgID int64, ns []notice) error {
 		}
 		if _, err := q.Exec(ctx, `
 			INSERT INTO notifications (org_id, user_id, ticket_id, type, actor_id, data)
-			SELECT $1, u.id, $3, $4, $5, $6 FROM users u WHERE u.id = $2 AND u.org_id = $1 AND NOT u.system`,
+			SELECT $1, u.id, $3, $4, $5, $6 FROM users u WHERE u.id = $2 AND u.org_id = $1 AND NOT u.system AND u.disabled_at IS NULL`,
 			orgID, n.UserID, ticket, n.Type, n.ActorID, raw); err != nil {
 			return fmt.Errorf("insert notification: %w", err)
 		}
@@ -67,7 +67,7 @@ func mentionedUsers(ctx context.Context, q querier, orgID int64, names []string)
 	}
 	rows, err := q.Query(ctx, `
 		SELECT lower(split_part(email, '@', 1)) AS name, min(id), count(*)
-		FROM users WHERE org_id = $1 AND NOT system AND lower(split_part(email, '@', 1)) = ANY($2)
+		FROM users WHERE org_id = $1 AND NOT system AND disabled_at IS NULL AND lower(split_part(email, '@', 1)) = ANY($2)
 		GROUP BY 1`, orgID, names)
 	if err != nil {
 		return nil, fmt.Errorf("resolve mentions: %w", err)

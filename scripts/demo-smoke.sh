@@ -49,6 +49,7 @@ req anon POST /auth/login '{"email":"admin@demo.test","password":"wrong-password
 expect 401 "wrong password is refused"
 
 login alice admin@demo.test
+alice_id="$LAST_ID"
 login bob bob@demo.test
 bob_id="$LAST_ID"
 login carol carol@demo.test
@@ -453,6 +454,51 @@ req alice POST /projects/GSD/webhooks '{"url":"ftp://example.com/x"}'
 expect 400 "a non-http URL is refused"
 req alice DELETE "/webhooks/$hook_id"
 expect 204 "the webhook is deleted again"
+
+# People: an administrator adds, edits, resets, and disables an account. Each run uses
+# a new address, and the account is left disabled so the demo's people lists stay as seeded.
+smk_email="smoke$(date +%s)$$@demo.test"
+req bob POST /users "{\"email\":\"$smk_email\",\"name\":\"Smoke Person\",\"password\":\"smoke-start-pass-1\"}"
+expect 403 "only an org admin can add a person"
+req alice POST /users "{\"email\":\"$smk_email\",\"name\":\"Smoke Person\",\"password\":\"smoke-start-pass-1\"}"
+expect 201 "an org admin adds a person"
+smk_user="$(printf '%s' "$BODY" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)"
+req smk POST /auth/login "{\"email\":\"$smk_email\",\"password\":\"smoke-start-pass-1\"}"
+expect 200 "the new person signs in"
+req bob PATCH "/users/$smk_user" '{"name":"Nope"}'
+expect 403 "a member cannot edit people"
+req alice PATCH "/users/$smk_user" '{"name":"Smoke Renamed"}'
+expect 200 "an org admin renames them" 'Smoke Renamed'
+req alice PATCH "/users/$alice_id" '{"role":"member"}'
+expect 400 "the last administrator cannot be demoted"
+req alice POST "/users/$alice_id/disable"
+expect 400 "and cannot disable themself"
+req alice PUT "/users/$smk_user/password" '{"password":"short"}'
+expect 400 "a short password is refused"
+req alice PUT "/users/$smk_user/password" '{"password":"smoke-second-pass-2"}'
+expect 204 "an org admin resets their password"
+req smk GET /me
+expect 401 "which ends their old session"
+req smk POST /auth/login "{\"email\":\"$smk_email\",\"password\":\"smoke-start-pass-1\"}"
+expect 401 "and the old password"
+req smk POST /auth/login "{\"email\":\"$smk_email\",\"password\":\"smoke-second-pass-2\"}"
+expect 200 "the new password works"
+req smk PUT /me/password '{"current_password":"wrong-wrong-wrong","new_password":"smoke-third-pass-3"}'
+expect 403 "changing your own password needs the current one"
+req smk PUT /me/password '{"current_password":"smoke-second-pass-2","new_password":"smoke-third-pass-3"}'
+expect 204 "and then works"
+req smk GET /me
+expect 200 "the session used for it stays signed in"
+req alice POST "/users/$smk_user/disable"
+expect 200 "an org admin disables the account" '"disabled":true'
+req smk GET /me
+expect 401 "which ends its session"
+req smk POST /auth/login "{\"email\":\"$smk_email\",\"password\":\"smoke-third-pass-3\"}"
+expect 401 "and blocks sign-in"
+req bob GET /users
+case "$BODY" in *"$smk_email"*) fail "a disabled person is listed for members: $BODY" ;; *) ok "a disabled person is not offered in people lists" ;; esac
+req alice GET '/users?include_disabled=true'
+expect 200 "an org admin can still list them" "$smk_email"
 
 # Clean up so the script can be re-run against the same demo data.
 for k in "$dave_key" "$admin_key" "$web_key" "$one" "$two" "$pr_key" "$intake_key" "$smk_key"; do
