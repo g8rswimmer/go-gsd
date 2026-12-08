@@ -70,10 +70,48 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/User" }
         "401": { $ref: "#/components/responses/Problem" }
+    patch:
+      summary: Change your own display name
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 100 }
+      responses:
+        "200":
+          description: The updated user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "400": { $ref: "#/components/responses/Problem" }
+  /me/password:
+    put:
+      summary: Change your own password; your other sessions end
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, new_password]
+              properties:
+                current_password: { type: string }
+                new_password: { type: string, minLength: 12, maxLength: 256 }
+      responses:
+        "204": { description: Changed }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
 
   /users:
     get:
       summary: List users
+      description: Disabled accounts are left out; an org admin can add `include_disabled=true` to see them.
+      parameters:
+        - { name: include_disabled, in: query, required: false, schema: { type: boolean } }
       responses:
         "200":
           description: All users in the organization
@@ -103,6 +141,75 @@ paths:
         "400": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+  /users/{userID}:
+    patch:
+      summary: Change a user's name, email, or organization role (org admin)
+      description: The last active administrator cannot be demoted.
+      parameters: [{ $ref: "#/components/parameters/UserID" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 100 }
+                email: { type: string, format: email }
+                role: { type: string, enum: [admin, member] }
+      responses:
+        "200":
+          description: The updated user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /users/{userID}/password:
+    put:
+      summary: Set a user's password (org admin); the user's sessions end
+      parameters: [{ $ref: "#/components/parameters/UserID" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { type: string, minLength: 12, maxLength: 256 }
+      responses:
+        "204": { description: Set }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /users/{userID}/disable:
+    post:
+      summary: Disable a user (org admin); their sessions end and they cannot sign in
+      description: History is kept. You cannot disable yourself or the last active administrator.
+      parameters: [{ $ref: "#/components/parameters/UserID" }]
+      responses:
+        "200":
+          description: The disabled user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /users/{userID}/enable:
+    post:
+      summary: Enable a disabled user (org admin)
+      parameters: [{ $ref: "#/components/parameters/UserID" }]
+      responses:
+        "200":
+          description: The enabled user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
 
   /teams:
     get:
@@ -1830,6 +1937,7 @@ components:
         name: { type: string }
         role: { type: string, enum: [admin, member] }
         created_at: { type: string, format: date-time }
+        disabled: { type: boolean }
     UserList:
       type: object
       properties:

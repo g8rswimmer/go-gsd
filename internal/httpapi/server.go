@@ -100,9 +100,15 @@ func New(d Deps) http.Handler {
 			r.Use(s.requireAuth)
 			r.Post("/auth/logout", s.logout)
 			r.Get("/me", s.me)
+			r.Patch("/me", s.updateMe)
+			r.Put("/me/password", s.changeMyPassword)
 
 			r.Get("/users", s.listUsers)
 			r.With(requireAdmin).Post("/users", s.createUser)
+			r.With(requireAdmin).Patch("/users/{userID}", s.updateUser)
+			r.With(requireAdmin).Put("/users/{userID}/password", s.setUserPassword)
+			r.With(requireAdmin).Post("/users/{userID}/disable", s.disableUser)
+			r.With(requireAdmin).Post("/users/{userID}/enable", s.enableUser)
 
 			r.Get("/teams", s.listTeams)
 			r.With(requireAdmin).Post("/teams", s.createTeam)

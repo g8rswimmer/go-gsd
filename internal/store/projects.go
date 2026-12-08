@@ -150,11 +150,11 @@ func (s *Store) SetProjectMember(ctx context.Context, orgID, projectID, userID i
 	return s.inTx(ctx, func(tx txn) error {
 		var ok bool
 		if err := tx.QueryRow(ctx,
-			`SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND org_id = $2)`, userID, orgID).Scan(&ok); err != nil {
+			`SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND org_id = $2 AND disabled_at IS NULL)`, userID, orgID).Scan(&ok); err != nil {
 			return err
 		}
 		if !ok {
-			return invalidf("user %d does not exist", userID)
+			return invalidf("user %d does not exist or is disabled", userID)
 		}
 		if role != domain.ProjectAdmin {
 			if err := guardLastAdmin(ctx, tx, projectID, userID); err != nil {

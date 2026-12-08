@@ -4,6 +4,7 @@
 //
 //	gsd replay  send a recorded GitHub webhook to a server, to try the integration
 //	gsd receive run a small receiver that shows outbound webhooks arriving
+//	gsd passwd  reset a person's password from the server (GSD_PASSWD_EMAIL, GSD_NEW_PASSWORD)
 package main
 
 import (
@@ -48,9 +49,9 @@ func run(args []string) error {
 		return runReplay(args[1:])
 	case "receive":
 		return runReceive(args[1:])
-	case "serve", "migrate", "seed":
+	case "serve", "migrate", "seed", "passwd":
 	default:
-		return fmt.Errorf("unknown command %q (want serve, migrate, seed, replay, or receive)", cmd)
+		return fmt.Errorf("unknown command %q (want serve, migrate, seed, passwd, replay, or receive)", cmd)
 	}
 
 	cfg, err := config.Load(os.Getenv)
@@ -71,6 +72,8 @@ func run(args []string) error {
 	switch cmd {
 	case "migrate":
 		return st.Migrate(ctx)
+	case "passwd":
+		return resetPassword(ctx, st, cfg, logger)
 	case "seed":
 		if err := st.Migrate(ctx); err != nil {
 			return err
@@ -189,5 +192,40 @@ func bootstrapAdmin(ctx context.Context, st *store.Store, orgID int64, cfg confi
 		return fmt.Errorf("bootstrap admin: %w", err)
 	}
 	logger.Info("bootstrap admin created", "email", email)
+	return nil
+}
+
+// resetPassword is the way back in when every administrator is locked out: run by
+// someone with access to the server, it sets the password, ends the person's
+// sessions, and re-enables the account. The email and the new password come from
+// the environment so neither lands in a process list or shell history.
+func resetPassword(ctx context.Context, st *store.Store, cfg config.Config, logger *slog.Logger) error {
+	email := domain.NormalizeEmail(os.Getenv("GSD_PASSWD_EMAIL"))
+	if email == "" {
+		return errors.New("set GSD_PASSWD_EMAIL to the account's email and GSD_NEW_PASSWORD to the new password")
+	}
+	password := os.Getenv("GSD_NEW_PASSWORD")
+	if err := auth.ValidatePassword(password, domain.MinPasswordLn); err != nil {
+		return fmt.Errorf("GSD_NEW_PASSWORD: %w", err)
+	}
+	orgID, err := st.EnsureOrg(ctx, cfg.DefaultOrg, cfg.DefaultOrg)
+	if err != nil {
+		return err
+	}
+	u, err := st.UserByEmail(ctx, orgID, email)
+	if err != nil {
+		return fmt.Errorf("no account for %q: %w", email, err)
+	}
+	hash, err := auth.HashPassword(password)
+	if err != nil {
+		return err
+	}
+	if err := st.SetPassword(ctx, orgID, u.ID, hash, nil); err != nil {
+		return err
+	}
+	if _, err := st.SetDisabled(ctx, orgID, u.ID, false); err != nil {
+		return err
+	}
+	logger.Info("password reset", "email", email)
 	return nil
 }

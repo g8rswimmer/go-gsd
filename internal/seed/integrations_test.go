@@ -127,7 +127,7 @@ func TestIntegrationsDemoData(t *testing.T) {
 	if err != nil || bot.Name != "GitHub" {
 		t.Fatalf("bot = %+v %v", bot, err)
 	}
-	users, _ := st.ListUsers(ctx, orgID)
+	users, _ := st.ListUsers(ctx, orgID, false)
 	for _, u := range users {
 		if u.ID == bot.ID {
 			t.Error("the GitHub account is listed among the people")
