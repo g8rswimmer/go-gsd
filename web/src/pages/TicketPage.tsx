@@ -18,6 +18,7 @@ import {
 } from "../api";
 import { useAuth } from "../auth";
 import { TicketLink } from "../ticketLink";
+import { LinkedWork } from "../components/LinkedWork";
 import { Avatar, DueBadge, ErrorNote, Field, Modal, Person, PriorityMark, ScopeBadge, StatusBadge, Tabs, errorMessage, fmtDuration, fmtTime, useLoad } from "../ui";
 
 const projectKeyOf = (ticketKey: string) => ticketKey.slice(0, ticketKey.lastIndexOf("-"));
@@ -182,6 +183,14 @@ function describe(ev: HistoryEvent, users: User[], components: Component[]): str
       if (ev.field === "added") return `added it to the sprint after the sprint started${ev.new_value ? ` (${ev.new_value} points)` : ""}`;
       if (ev.field === "removed") return `removed it from the sprint after the sprint started${ev.old_value ? ` (it was ${ev.old_value} points)` : ""}`;
       return `re-estimated it during the sprint from ${ev.old_value || "no"} to ${ev.new_value || "no"} points`;
+    case "linked": {
+      const [kind, ...rest] = (ev.field ?? "").split(" ");
+      const what = kind === "pull_request" ? "pull request" : kind;
+      const ref = rest.join(" ");
+      return ev.old_value
+        ? `saw ${what} ${ref} go from ${ev.old_value} to ${ev.new_value}`
+        : `linked ${what} ${ref} (${ev.new_value})`;
+    }
     case "status_changed":
       return ev.from_status ? `moved it from ${ev.from_status.name} to ${ev.to_status?.name}` : `set the stage to ${ev.to_status?.name}`;
     case "field_changed": {
@@ -321,6 +330,8 @@ function TicketView(props: {
           {!editing && (t.checklist.length > 0 || editable) && (
             <Checklist ticket={t} editable={editable} onChange={props.onChange} />
           )}
+
+          {!editing && <LinkedWork ticketKey={t.key} refreshKey={props.history.length} />}
 
           <section aria-labelledby="activity-heading">
             <h2 id="activity-heading" className="section-title">Activity</h2>
@@ -541,6 +552,7 @@ function AddComment({ ticketKey, onAdded }: { ticketKey: string; onAdded: () => 
       <Field label="Add a comment">
         <textarea rows={3} required value={body} onChange={(e) => setBody(e.target.value)} />
       </Field>
+      <p className="muted small">Mention someone with @name, the part of their email before the @ (for example @bob), to notify them.</p>
       <ErrorNote error={error} />
       <button type="submit">Comment</button>
     </form>

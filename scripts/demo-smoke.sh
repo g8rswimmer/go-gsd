@@ -336,8 +336,126 @@ req dave GET "/metrics/deferrals?project=SMK"
 expect 200 "the push shows as a due-date deferral" '"field":"due_date"'
 case "$BODY" in *'"field":"sprint"'*) ok "and carrying work over shows as a sprint deferral" ;; *) fail "no sprint deferral: $BODY" ;; esac
 
+# ---- Phase 5: GitHub, webhooks, notifications, intake ----
+gh_secret="${GSD_GITHUB_WEBHOOK_SECRET:-demo-github-secret}"
+
+# gh_send EVENT BODY [SECRET] -> sets STATUS and BODY, signing as GitHub does
+gh_send() {
+  local event="$1" payload="$2" secret="${3:-$gh_secret}" sig
+  sig="sha256=$(printf '%s' "$payload" | openssl dgst -sha256 -hmac "$secret" | awk '{print $NF}')"
+  STATUS="$(curl -sS -o "$work/body" -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+    -H "X-GitHub-Event: $event" -H "X-Hub-Signature-256: $sig" -d "$payload" "$BASE/api/v1/integrations/github/webhook")"
+  BODY="$(cat "$work/body")"
+}
+pr_payload() { # KEY NUMBER STATE(open|merged)
+  local state=open merged=false action=opened
+  if [ "$3" = merged ]; then state=closed merged=true action=closed; fi
+  printf '{"action":"%s","number":%s,"pull_request":{"number":%s,"title":"%s: smoke test","body":"","html_url":"https://github.com/acme/smoke/pull/%s","state":"%s","draft":false,"merged":%s,"head":{"ref":"smoke"},"user":{"login":"smoke"}},"repository":{"full_name":"acme/smoke"}}' \
+    "$action" "$2" "$2" "$1" "$2" "$state" "$merged"
+}
+
+# The demo's seeded linked work and rules.
+req dave GET /tickets/GSD-3/links
+expect 200 "a viewer sees the seeded pull request on GSD-3" 'acme/gsd#31'
+req dave GET /projects/GSD/integrations/github
+expect 200 "GSD has pull-request rules" '"configured":true'
+case "$BODY" in *'"webhook_ready":true'*) ok "and the webhook secret is set" ;; *) fail "the webhook is not ready: $BODY" ;; esac
+
+# The exit criterion: a merged pull request naming a ticket moves it to Done.
+req carol POST /projects/GSD/tickets '{"title":"Smoke: moved by a pull request","type":"task"}'
+expect 201 "scratch ticket for the GitHub flow"
+pr_key="$(ticket_key GSD)"
+gh_send ping '{"zen":"ok","repository":{"full_name":"acme/smoke"}}'
+[ "$STATUS" = 200 ] || fail "signed ping: HTTP $STATUS $BODY"
+ok "GitHub's ping is answered"
+gh_send ping '{}' wrong-secret
+[ "$STATUS" = 401 ] || fail "a wrong signature: HTTP $STATUS, want 401"
+ok "a wrong signature is refused"
+STATUS="$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'X-GitHub-Event: ping' -d '{}' "$BASE/api/v1/integrations/github/webhook")"
+[ "$STATUS" = 401 ] || fail "an unsigned request: HTTP $STATUS, want 401"
+ok "an unsigned request is refused"
+gh_send pull_request "$(pr_payload "$pr_key" 9001 open)"
+[ "$STATUS" = 200 ] || fail "PR opened: HTTP $STATUS $BODY"
+case "$BODY" in *'"to":"Code Review"'*) ok "an opened pull request moves the ticket to Code Review" ;; *) fail "PR opened did not move it: $BODY" ;; esac
+req dave GET "/tickets/$pr_key"
+expect 200 "the ticket is in Code Review" '"name":"Code Review"'
+gh_send pull_request "$(pr_payload "$pr_key" 9001 merged)"
+[ "$STATUS" = 200 ] || fail "PR merged: HTTP $STATUS $BODY"
+req dave GET "/tickets/$pr_key"
+expect 200 "a merged pull request moves it to Done" '"name":"Done"'
+req dave GET "/tickets/$pr_key/links"
+expect 200 "the pull request is linked and merged" '"state":"merged"'
+req dave GET "/tickets/$pr_key/history"
+expect 200 "history says GitHub did it" '"name":"GitHub"'
+
+# Notifications: a mention reaches the person named.
+req carol GET /notifications
+expect 200 "notifications are listed" '"unread"'
+req bob POST "/tickets/$pr_key/comments" "{\"body\":\"@carol smoke-test mention\"}"
+expect 201 "a comment mentions Carol"
+req carol GET "/notifications?limit=1"
+expect 200 "Carol is notified of the mention" '"type":"mentioned"'
+note_id="$(printf '%s' "$BODY" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)"
+req carol POST "/notifications/$note_id/read"
+expect 204 "and can mark just that one read"
+req carol POST /reminders/run
+expect 403 "only an org admin can send reminders now"
+req anon GET /notifications
+expect 401 "notifications need a login"
+
+# Intake: the demo token, de-duplication, and token management.
+intake() { # TOKEN JSON -> sets STATUS and BODY
+  STATUS="$(curl -sS -o "$work/body" -w '%{http_code}' -X POST -H "Authorization: Bearer $1" -H 'Content-Type: application/json' -d "$2" "$BASE/api/v1/intake/tickets")"
+  BODY="$(cat "$work/body")"
+}
+dedupe="smoke-$(date +%s)"
+intake gsdi_demo_token_for_local_use_only "{\"title\":\"Smoke intake alert\",\"type\":\"bug\",\"dedupe_key\":\"$dedupe\",\"on_duplicate\":\"group\"}"
+[ "$STATUS" = 201 ] || fail "intake: HTTP $STATUS $BODY"
+ok "the demo intake token creates a ticket"
+intake_key="$(ticket_key GSD)"
+case "$BODY" in *'"name":"Intake API"'*) ok "reported by the Intake API account" ;; *) fail "wrong reporter: $BODY" ;; esac
+intake gsdi_demo_token_for_local_use_only "{\"title\":\"Smoke intake alert\",\"dedupe_key\":\"$dedupe\",\"on_duplicate\":\"group\"}"
+[ "$STATUS" = 200 ] || fail "a repeat: HTTP $STATUS $BODY"
+case "$BODY" in *'"duplicate":true'*'"occurrences":2'*) ok "a repeat is recognized and counted" ;; *) fail "repeat not recognized: $BODY" ;; esac
+intake gsdi_not_a_token '{"title":"x"}'
+[ "$STATUS" = 401 ] || fail "a bad token: HTTP $STATUS, want 401"
+ok "a bad token is refused"
+intake gsdi_demo_token_for_local_use_only '{"description":"no title"}'
+[ "$STATUS" = 400 ] || fail "no title: HTTP $STATUS, want 400"
+ok "a request without a title is refused"
+
+req carol POST /projects/SMK/intake-tokens '{"name":"smoke"}'
+expect 403 "only a project admin can create intake tokens"
+req alice POST /projects/SMK/intake-tokens '{"name":"smoke"}'
+expect 201 "a project admin creates one" '"token":"gsdi_'
+smk_token="$(printf '%s' "$BODY" | grep -o '"token":"[^"]*"' | cut -d'"' -f4)"
+smk_token_id="$(printf '%s' "$BODY" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)"
+intake "$smk_token" '{"title":"Smoke: created with a project token"}'
+[ "$STATUS" = 201 ] || fail "project token: HTTP $STATUS $BODY"
+smk_key="$(ticket_key SMK)"
+ok "the token creates tickets in its own project"
+req alice DELETE "/intake-tokens/$smk_token_id"
+expect 204 "and can be revoked"
+intake "$smk_token" '{"title":"x"}'
+[ "$STATUS" = 401 ] || fail "a revoked token: HTTP $STATUS, want 401"
+ok "a revoked token stops working"
+
+# Outbound webhooks: an endpoint is created, shown its secret once, and removed again.
+req carol POST /projects/GSD/webhooks '{"url":"http://127.0.0.1:9/smoke"}'
+expect 403 "only a project admin can add a webhook"
+req alice POST /projects/GSD/webhooks '{"url":"http://127.0.0.1:9/smoke","events":["ticket.created"]}'
+expect 201 "a project admin adds a webhook" '"secret":"whsec_'
+hook_id="$(printf '%s' "$BODY" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)"
+req alice GET /projects/GSD/webhooks
+expect 200 "it is listed" 'http://127.0.0.1:9/smoke'
+case "$BODY" in *whsec_*) fail "the secret was listed: $BODY" ;; *) ok "without its secret" ;; esac
+req alice POST /projects/GSD/webhooks '{"url":"ftp://example.com/x"}'
+expect 400 "a non-http URL is refused"
+req alice DELETE "/webhooks/$hook_id"
+expect 204 "the webhook is deleted again"
+
 # Clean up so the script can be re-run against the same demo data.
-for k in "$dave_key" "$admin_key" "$web_key" "$one" "$two"; do
+for k in "$dave_key" "$admin_key" "$web_key" "$one" "$two" "$pr_key" "$intake_key" "$smk_key"; do
   req alice DELETE "/tickets/$k"
   expect 204 "cleanup: delete $k"
 done

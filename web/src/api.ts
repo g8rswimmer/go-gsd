@@ -157,7 +157,7 @@ export interface Comment {
 export interface HistoryEvent {
   id: number;
   actor: UserRef;
-  type: "created" | "field_changed" | "status_changed" | "comment_added" | "scope_changed";
+  type: "created" | "field_changed" | "status_changed" | "comment_added" | "scope_changed" | "linked";
   sprint_id?: number;
   field?: string;
   old_value?: string;
@@ -403,6 +403,84 @@ export function reportQuery(f: ReportFilter, extra: Record<string, string> = {})
   return q.toString();
 }
 
+// ---- integrations and notifications ----
+
+export interface ExternalLink {
+  id: number;
+  kind: "pull_request" | "branch" | "commit";
+  external_id: string;
+  repo: string;
+  title: string;
+  url: string;
+  state: "open" | "draft" | "merged" | "closed" | "active" | "deleted";
+  author: string;
+  created_at: string;
+  updated_at: string;
+}
+export interface GitHubRules {
+  configured: boolean;
+  on_opened_status_id: number | null;
+  on_merged_status_id: number | null;
+  close_when_all_merged: boolean;
+  reopen_on_new_pr: boolean;
+}
+export interface GitHubRulesResponse {
+  rules: GitHubRules;
+  webhook_ready: boolean;
+}
+export interface WebhookEndpoint {
+  id: number;
+  url: string;
+  events: string[];
+  active: boolean;
+  created_at: string;
+  secret?: string;
+}
+export interface WebhookDelivery {
+  id: number;
+  event: string;
+  status: "pending" | "delivered" | "failed";
+  attempts: number;
+  response_code: number | null;
+  error?: string;
+  created_at: string;
+  delivered_at: string | null;
+}
+export interface IntakeToken {
+  id: number;
+  name: string;
+  created_at: string;
+  last_used_at: string | null;
+  token?: string;
+}
+export interface DueItem {
+  key: string;
+  title: string;
+  due_date: string;
+  days_overdue?: number;
+  assignee?: string;
+}
+export interface Notification {
+  id: number;
+  type: "assigned" | "mentioned" | "commented" | "reminder" | "escalation";
+  ticket: { key: string; title: string } | null;
+  actor: UserRef | null;
+  data: { excerpt?: string; due?: DueItem[]; overdue?: DueItem[]; tickets?: DueItem[] };
+  read_at: string | null;
+  created_at: string;
+}
+export interface NotificationPage {
+  items: Notification[];
+  unread: number;
+  next_cursor?: number;
+}
+export interface ReminderResult {
+  reminders: number;
+  tickets: number;
+  escalations: number;
+  escalated: number;
+}
+
 let onUnauthorized: () => void = () => {};
 export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn;
@@ -489,6 +567,30 @@ export const api = {
   sprintProgress: (id: number) => get<{ sprint: Sprint; committed: number; days: SprintDay[] }>(`/sprints/${id}/progress`),
   sprintReport: (id: number) => get<SprintReport>(`/sprints/${id}/report`),
   epicReport: (key: string) => get<EpicReport>(`/tickets/${key}/epic-report`),
+
+  links: (ticketKey: string) => items<ExternalLink>(`/tickets/${ticketKey}/links`),
+  githubRules: (key: string) => get<GitHubRulesResponse>(`/projects/${key}/integrations/github`),
+  setGithubRules: (key: string, body: Omit<GitHubRules, "configured">) =>
+    send<GitHubRulesResponse>("PUT", `/projects/${key}/integrations/github`, body),
+  clearGithubRules: (key: string) => send<void>("DELETE", `/projects/${key}/integrations/github`),
+  webhooks: (key: string) =>
+    get<{ items: WebhookEndpoint[]; events: string[]; can_encrypt: boolean }>(`/projects/${key}/webhooks`),
+  createWebhook: (key: string, url: string, events: string[]) =>
+    send<WebhookEndpoint>("POST", `/projects/${key}/webhooks`, { url, events }),
+  updateWebhook: (id: number, patch: { url?: string; events?: string[]; active?: boolean }) =>
+    send<WebhookEndpoint>("PATCH", `/webhooks/${id}`, patch),
+  deleteWebhook: (id: number) => send<void>("DELETE", `/webhooks/${id}`),
+  testWebhook: (id: number) => send<{ status: string }>("POST", `/webhooks/${id}/test`),
+  deliveries: (id: number) => items<WebhookDelivery>(`/webhooks/${id}/deliveries`),
+  redeliver: (id: number) => send<{ status: string }>("POST", `/webhook-deliveries/${id}/redeliver`),
+  intakeTokens: (key: string) => items<IntakeToken>(`/projects/${key}/intake-tokens`),
+  createIntakeToken: (key: string, name: string) => send<IntakeToken>("POST", `/projects/${key}/intake-tokens`, { name }),
+  revokeIntakeToken: (id: number) => send<void>("DELETE", `/intake-tokens/${id}`),
+
+  notifications: (query = "") => get<NotificationPage>(`/notifications${query}`),
+  markNotificationRead: (id: number) => send<void>("POST", `/notifications/${id}/read`),
+  markAllNotificationsRead: () => send<{ marked: number }>("POST", "/notifications/read-all"),
+  runReminders: () => send<ReminderResult>("POST", "/reminders/run"),
   rankTicket: (key: string, body: { sprint_id?: number | null; before?: string; after?: string }) =>
     send<Ticket>("POST", `/tickets/${key}/rank`, body),
   boardBacklog: (id: number, query: URLSearchParams) => get<TicketList>(`/boards/${id}/backlog?${query.toString()}`),

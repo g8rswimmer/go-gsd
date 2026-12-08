@@ -207,6 +207,17 @@ func Run(ctx context.Context, st *store.Store, orgID int64, logger *slog.Logger)
 		}
 	}
 
+	// Creating the demo tickets notified their assignees. That backlog is not news, so
+	// start everyone with an empty inbox; the integrations demo then adds a few real ones.
+	for _, u := range users {
+		if _, err := st.MarkAllNotificationsRead(ctx, id(u.email)); err != nil {
+			return err
+		}
+	}
+	if err := loadIntegrationsDemo(ctx, st, orgID, gsd, web, id); err != nil {
+		return err
+	}
+
 	// Saved filters: one personal, two shared with the project.
 	for _, f := range []struct {
 		owner  string

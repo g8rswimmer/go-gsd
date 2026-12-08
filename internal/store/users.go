@@ -43,7 +43,7 @@ func (s *Store) UserForLogin(ctx context.Context, orgID int64, email string) (do
 	var u domain.User
 	err := s.pool.QueryRow(ctx, `
 		SELECT id, org_id, email, name, role, created_at, password_hash
-		FROM users u WHERE org_id = $1 AND lower(email) = lower($2)`, orgID, email).
+		FROM users u WHERE org_id = $1 AND lower(email) = lower($2) AND NOT u.system`, orgID, email).
 		Scan(&u.ID, &u.OrgID, &u.Email, &u.Name, &u.Role, &u.CreatedAt, &hash)
 	if err != nil {
 		return domain.User{}, "", notFound(err)
@@ -58,10 +58,10 @@ func (s *Store) UserByEmail(ctx context.Context, orgID int64, email string) (dom
 	return u, notFound(err)
 }
 
-// ListUsers returns all users in the org ordered by name.
+// ListUsers returns the org's people ordered by name. System accounts are not people.
 func (s *Store) ListUsers(ctx context.Context, orgID int64) ([]domain.User, error) {
 	rows, err := s.pool.Query(ctx,
-		`SELECT `+userCols+` FROM users u WHERE org_id = $1 ORDER BY lower(name), id`, orgID)
+		`SELECT `+userCols+` FROM users u WHERE org_id = $1 AND NOT u.system ORDER BY lower(name), id`, orgID)
 	if err != nil {
 		return nil, fmt.Errorf("list users: %w", err)
 	}

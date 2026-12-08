@@ -69,7 +69,7 @@ Gate steps: build tagged and image published, fresh `compose up` plus seed verif
 - In-app notifications (FR-40), reminders and escalation (FR-46)
 - Ticket intake API with dedupe (FR-42), auto-close rules (FR-47)
 - **Exit:** a merged PR referencing `GSD-42` moves the ticket to Done
-- **Demo artifact:** `demo-phase-5` build; includes a GitHub webhook replay tool with recorded sample payloads (PR opened, merged) so the flow can be demoed without a live GitHub repo, plus a sample intake API call; script covers PR linking, PR-driven transition, reminders for overdue tickets, and notifications
+- **Demo artifact:** `demo-phase-5` build; includes a GitHub webhook replay tool with recorded sample payloads (PR opened, merged) so the flow can be demoed without a live GitHub repo, plus a sample intake API call; script covers PR linking, PR-driven transition, reminders for overdue tickets, and notifications; see `docs/demos/phase-5.md`
 
 ## Phase 6 - Hardening and release (1 week)
 - Security pass (RBAC audit, rate limits, secrets), accessibility pass

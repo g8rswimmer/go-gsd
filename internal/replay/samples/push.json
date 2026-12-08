@@ -1,0 +1,14 @@
+{
+  "ref": "refs/heads/<<.Branch>>",
+  "deleted": false,
+  "commits": [
+    {
+      "id": "<<.SHA>>0000000000000000000000000000000",
+      "message": <<.CommitJSON>>,
+      "url": "https://github.com/<<.Repo>>/commit/<<.SHA>>",
+      "author": { "name": "Mona Lisa", "username": "octocat" }
+    }
+  ],
+  "repository": { "full_name": "<<.Repo>>" },
+  "sender": { "login": "octocat" }
+}

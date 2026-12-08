@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { BrowserRouter, Link, Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { AuthProvider, useAuth } from "./auth";
+import { NotificationBell } from "./components/NotificationBell";
 import { Login } from "./pages/Login";
 import { Backlog } from "./pages/Backlog";
 import { Board } from "./pages/Board";
@@ -11,8 +12,10 @@ import { AccessSection } from "./pages/settings/AccessSection";
 import { BoardSection } from "./pages/settings/BoardSection";
 import { ComponentsSection } from "./pages/settings/ComponentsSection";
 import { SettingsLayout } from "./pages/settings/SettingsLayout";
+import { IntegrationsSection } from "./pages/settings/IntegrationsSection";
 import { TemplatesSection } from "./pages/settings/TemplatesSection";
 import { WorkflowSection } from "./pages/settings/WorkflowSection";
+import { Notifications } from "./pages/Notifications";
 import { Reports } from "./pages/Reports";
 import { TicketPage } from "./pages/TicketPage";
 
@@ -36,6 +39,7 @@ function Shell() {
         <Link to="/" className="brand">go-gsd</Link>
         <Link to="/reports">Reports</Link>
         <span className="spacer" />
+        <NotificationBell />
         <span>{user.name}{user.role === "admin" && <span className="label">admin</span>}</span>
         <button className="secondary" onClick={() => void logout()}>Sign out</button>
       </header>
@@ -48,6 +52,7 @@ function Shell() {
           <Route path="reports" element={<Reports scoped />} />
         </Route>
         <Route path="/reports" element={<Reports />} />
+        <Route path="/notifications" element={<Notifications />} />
         <Route path="/p/:key/settings" element={<SettingsLayout />}>
           <Route index element={<Navigate to="access" replace />} />
           <Route path="access" element={<AccessSection />} />
@@ -55,6 +60,7 @@ function Shell() {
           <Route path="board" element={<BoardSection />} />
           <Route path="components" element={<ComponentsSection />} />
           <Route path="templates" element={<TemplatesSection />} />
+          <Route path="integrations" element={<IntegrationsSection />} />
         </Route>
         <Route path="/t/:key" element={<TicketPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />

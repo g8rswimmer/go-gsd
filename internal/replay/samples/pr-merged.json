@@ -1,0 +1,18 @@
+{
+  "action": "closed",
+  "number": <<.Number>>,
+  "pull_request": {
+    "number": <<.Number>>,
+    "title": <<.TitleJSON>>,
+    "body": "Implements the change described in <<.Key>>.\n\nTested locally.",
+    "html_url": "https://github.com/<<.Repo>>/pull/<<.Number>>",
+    "state": "closed",
+    "draft": false,
+    "merged": true,
+    "head": { "ref": <<.BranchJSON>>, "sha": "<<.SHA>>" },
+    "base": { "ref": "main" },
+    "user": { "login": "octocat" }
+  },
+  "repository": { "full_name": "<<.Repo>>" },
+  "sender": { "login": "octocat" }
+}
