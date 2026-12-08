@@ -25,12 +25,22 @@ func (s *Server) githubWebhook(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusServiceUnavailable, "the GitHub webhook is not configured: set GSD_GITHUB_WEBHOOK_SECRET")
 		return
 	}
+	ip := s.limits.clientIP(r)
+	if s.limits.tokenIP != nil {
+		if wait, blocked := s.limits.tokenIP.blocked(ip); blocked {
+			tooMany(w, wait, "too many rejected deliveries from this address")
+			return
+		}
+	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxWebhookBody))
 	if err != nil {
 		problem(w, http.StatusRequestEntityTooLarge, "the payload is too large")
 		return
 	}
 	if !integration.VerifySignature(s.GitHubSecret, body, r.Header.Get("X-Hub-Signature-256")) {
+		if s.limits.tokenIP != nil {
+			s.limits.tokenIP.record(ip)
+		}
 		problem(w, http.StatusUnauthorized, "the signature does not match: check the webhook secret")
 		return
 	}

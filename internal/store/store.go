@@ -152,3 +152,9 @@ func notFound(err error) error {
 	}
 	return err
 }
+
+// PoolStats reports the connection pool's use, for monitoring.
+func (s *Store) PoolStats() (inUse, idle, max int32) {
+	st := s.pool.Stat()
+	return st.AcquiredConns(), st.IdleConns(), st.MaxConns()
+}

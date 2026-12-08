@@ -36,20 +36,42 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	email := domain.NormalizeEmail(req.Email)
+	ip := s.limits.clientIP(r)
+	if s.limits.loginIP != nil {
+		// A person who is locked out gets the same answer whether or not the password was right.
+		if wait, blocked := s.limits.loginIP.blocked(ip); blocked {
+			tooMany(w, wait, "too many failed sign-ins from this address")
+			return
+		}
+		if wait, blocked := s.limits.loginEmail.blocked(email); blocked {
+			tooMany(w, wait, "too many failed sign-ins for this account")
+			return
+		}
+	}
+	refuse := func() {
+		if s.limits.loginIP != nil {
+			s.limits.loginIP.record(ip)
+			s.limits.loginEmail.record(email)
+		}
+		problem(w, http.StatusUnauthorized, "invalid email or password")
+	}
 	user, hash, err := s.Store.UserForLogin(r.Context(), s.OrgID, email)
 	switch {
 	case isNotFound(err):
 		// Verify against a dummy hash so unknown emails cost the same as wrong passwords.
 		auth.VerifyPassword(req.Password, s.dummyHash())
-		problem(w, http.StatusUnauthorized, "invalid email or password")
+		refuse()
 		return
 	case err != nil:
 		s.fail(w, r, err)
 		return
 	}
 	if !auth.VerifyPassword(req.Password, hash) {
-		problem(w, http.StatusUnauthorized, "invalid email or password")
+		refuse()
 		return
+	}
+	if s.limits.loginEmail != nil {
+		s.limits.loginEmail.reset(email)
 	}
 
 	token, tokenHash, err := auth.NewSessionToken()

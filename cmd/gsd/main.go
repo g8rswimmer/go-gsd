@@ -4,6 +4,8 @@
 //
 //	gsd replay  send a recorded GitHub webhook to a server, to try the integration
 //	gsd receive run a small receiver that shows outbound webhooks arriving
+//	gsd seed-load [--tickets N]  fill a LOAD project with N tickets and a year of history, for performance tests
+//	gsd bench   measure a running server's response times under load (see docs/operator-guide.md)
 //	gsd passwd  reset a person's password from the server (GSD_PASSWD_EMAIL, GSD_NEW_PASSWORD)
 package main
 
@@ -49,9 +51,11 @@ func run(args []string) error {
 		return runReplay(args[1:])
 	case "receive":
 		return runReceive(args[1:])
-	case "serve", "migrate", "seed", "passwd":
+	case "bench":
+		return runBench(args[1:])
+	case "serve", "migrate", "seed", "seed-load", "passwd":
 	default:
-		return fmt.Errorf("unknown command %q (want serve, migrate, seed, passwd, replay, or receive)", cmd)
+		return fmt.Errorf("unknown command %q (want serve, migrate, seed, seed-load, passwd, bench, replay, or receive)", cmd)
 	}
 
 	cfg, err := config.Load(os.Getenv)
@@ -74,6 +78,8 @@ func run(args []string) error {
 		return st.Migrate(ctx)
 	case "passwd":
 		return resetPassword(ctx, st, cfg, logger)
+	case "seed-load":
+		return seedLoad(ctx, st, cfg, args[1:], logger)
 	case "seed":
 		if err := st.Migrate(ctx); err != nil {
 			return err
@@ -146,8 +152,22 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, st *stor
 			GitHubSecret:      cfg.GitHubWebhookSecret,
 			Secrets:           box,
 			EscalateAfterDays: cfg.EscalateAfterDays,
+
+			Limits:       httpapi.Limits{Enabled: cfg.RateLimit, TrustProxy: cfg.TrustProxy, APIPerMinute: cfg.APIRatePerMinute},
+			MetricsToken: cfg.MetricsToken,
+
+			ReportCacheTTL: cfg.ReportCacheTTL,
 		}),
+		// Slow clients cannot hold connections open indefinitely. The write timeout
+		// leaves room for the largest reports on a loaded server.
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		MaxHeaderBytes:    32 << 10,
+	}
+	if !cfg.CookieSecure {
+		logger.Warn("GSD_COOKIE_SECURE is off: session cookies are sent over plain HTTP. Set it when serving over HTTPS")
 	}
 
 	errc := make(chan error, 1)

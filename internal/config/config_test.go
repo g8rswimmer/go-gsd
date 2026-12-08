@@ -54,6 +54,22 @@ func TestLoad(t *testing.T) {
 				GitHubWebhookSecret: "s3cret", SecretKey: "abc=", WebhookAllowPrivate: true, DisableWorker: true,
 				ReminderInterval: 30 * time.Minute, EscalateAfterDays: 5},
 		},
+		{
+			name: "limits and metrics",
+			env: map[string]string{
+				"GSD_DATABASE_URL": "postgres://x", "GSD_RATE_LIMIT": "false", "GSD_RATE_LIMIT_API_PER_MINUTE": "0",
+				"GSD_TRUST_PROXY": "true", "GSD_METRICS_TOKEN": " 0123456789abcdef ",
+			},
+			want: Config{Addr: ":8080", DatabaseURL: "postgres://x", LogLevel: slog.LevelInfo, DefaultOrg: "default",
+				RateLimit: false, APIRatePerMinute: 0, TrustProxy: true, MetricsToken: "0123456789abcdef"},
+		},
+		{name: "report cache off", env: map[string]string{"GSD_DATABASE_URL": "postgres://x", "GSD_REPORT_CACHE": "0"},
+			want: Config{Addr: ":8080", DatabaseURL: "postgres://x", LogLevel: slog.LevelInfo, DefaultOrg: "default", ReportCacheTTL: 0}},
+		{name: "bad report cache", env: map[string]string{"GSD_DATABASE_URL": "x", "GSD_REPORT_CACHE": "forever"}, wantErr: true},
+		{name: "bad rate limit", env: map[string]string{"GSD_DATABASE_URL": "x", "GSD_RATE_LIMIT": "lots"}, wantErr: true},
+		{name: "negative api rate", env: map[string]string{"GSD_DATABASE_URL": "x", "GSD_RATE_LIMIT_API_PER_MINUTE": "-1"}, wantErr: true},
+		{name: "short metrics token", env: map[string]string{"GSD_DATABASE_URL": "x", "GSD_METRICS_TOKEN": "short"}, wantErr: true},
+		{name: "bad trust proxy", env: map[string]string{"GSD_DATABASE_URL": "x", "GSD_TRUST_PROXY": "maybe"}, wantErr: true},
 		{name: "bad reminder interval", env: map[string]string{"GSD_DATABASE_URL": "x", "GSD_REMINDER_INTERVAL": "soon"}, wantErr: true},
 		{name: "reminder interval too short", env: map[string]string{"GSD_DATABASE_URL": "x", "GSD_REMINDER_INTERVAL": "5s"}, wantErr: true},
 		{name: "bad escalation days", env: map[string]string{"GSD_DATABASE_URL": "x", "GSD_ESCALATE_AFTER_DAYS": "0"}, wantErr: true},
@@ -73,6 +89,14 @@ func TestLoad(t *testing.T) {
 			}
 			if tt.want.ReminderInterval == 0 { // the defaults every case shares
 				tt.want.ReminderInterval = time.Hour
+			}
+			if tt.name != "report cache off" && !tt.wantErr {
+				if tt.want.ReportCacheTTL == 0 {
+					tt.want.ReportCacheTTL = 30 * time.Second // the default every other case shares
+				}
+			}
+			if tt.name != "limits and metrics" { // the defaults every other case shares
+				tt.want.RateLimit, tt.want.APIRatePerMinute = true, 1200
 			}
 			if tt.want.EscalateAfterDays == 0 {
 				tt.want.EscalateAfterDays = 3

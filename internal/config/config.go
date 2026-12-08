@@ -42,6 +42,19 @@ type Config struct {
 	ReminderInterval time.Duration
 	// EscalateAfterDays is how long a ticket stays overdue before maintainers hear of it.
 	EscalateAfterDays int
+
+	// RateLimit turns on the limits on failed sign-ins, rejected intake tokens and
+	// webhook signatures, intake volume, and per-person API use. On by default.
+	RateLimit bool
+	// APIRatePerMinute caps one person's API requests per minute; 0 removes the cap.
+	APIRatePerMinute int
+	// TrustProxy reads the client address from the last X-Forwarded-For entry; set
+	// it only behind exactly one reverse proxy that sets the header.
+	TrustProxy bool
+	// MetricsToken enables /metrics for callers presenting it as a bearer token.
+	MetricsToken string
+	// ReportCacheTTL is how long a report is reused before it is computed again; 0 turns the cache off.
+	ReportCacheTTL time.Duration
 }
 
 // Load reads configuration using getenv (typically os.Getenv).
@@ -92,6 +105,32 @@ func Load(getenv func(string) string) (Config, error) {
 		if cfg.EscalateAfterDays, err = strconv.Atoi(v); err != nil || cfg.EscalateAfterDays < 1 || cfg.EscalateAfterDays > 365 {
 			return Config{}, errors.New("GSD_ESCALATE_AFTER_DAYS must be a whole number of days from 1 to 365")
 		}
+	}
+
+	cfg.RateLimit = true
+	if v := strings.TrimSpace(getenv("GSD_RATE_LIMIT")); v != "" {
+		if cfg.RateLimit, err = strconv.ParseBool(v); err != nil {
+			return Config{}, fmt.Errorf("GSD_RATE_LIMIT: %w", err)
+		}
+	}
+	cfg.APIRatePerMinute = 1200
+	if v := strings.TrimSpace(getenv("GSD_RATE_LIMIT_API_PER_MINUTE")); v != "" {
+		if cfg.APIRatePerMinute, err = strconv.Atoi(v); err != nil || cfg.APIRatePerMinute < 0 || cfg.APIRatePerMinute > 1000000 {
+			return Config{}, errors.New("GSD_RATE_LIMIT_API_PER_MINUTE must be a whole number of requests a minute, or 0 for no cap")
+		}
+	}
+	if cfg.TrustProxy, err = parseBool(getenv, "GSD_TRUST_PROXY"); err != nil {
+		return Config{}, err
+	}
+	cfg.ReportCacheTTL = 30 * time.Second
+	if v := strings.TrimSpace(getenv("GSD_REPORT_CACHE")); v != "" {
+		if cfg.ReportCacheTTL, err = time.ParseDuration(v); err != nil || cfg.ReportCacheTTL < 0 || cfg.ReportCacheTTL > time.Hour {
+			return Config{}, errors.New("GSD_REPORT_CACHE must be a duration from 0 to 1h, such as 30s")
+		}
+	}
+	cfg.MetricsToken = strings.TrimSpace(getenv("GSD_METRICS_TOKEN"))
+	if cfg.MetricsToken != "" && len(cfg.MetricsToken) < 16 {
+		return Config{}, errors.New("GSD_METRICS_TOKEN must be at least 16 characters")
 	}
 
 	return cfg, nil
