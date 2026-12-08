@@ -81,11 +81,14 @@ Added after Phase 5, once it was clear an install had no way to manage its peopl
 - **Demo artifact:** `demo-phase-5b` build; the demo seed is unchanged (the script adds and disables a person live); script covers each admin action, the last-admin guard, and the account page; see `docs/demos/phase-5b.md`
 
 ## Phase 6 - Hardening and release (1 week)
-- Security pass (RBAC audit, rate limits, secrets), accessibility pass
-- Performance test at 50k tickets, index tuning
-- Docs: install guide, API reference, operator guide
+- Security pass: a route-by-route access audit test (RBAC), rate limits, security headers, server timeouts, dependency scans, secrets handling
+- Accessibility pass: an automated audit of every page (axe-core, both themes, desktop and phone), keyboard checks
+- Performance test at 50k tickets (`gsd seed-load`, `gsd bench`), index tuning, and the fixes the measurements called for
+- Operations: `/metrics`, container health check, a production Compose file
+- Docs: install guide, API guide, operator guide, changelog
 - Tag `v0.1.0`
-- **Demo artifact:** the `v0.1.0` release image and a final end-to-end demo script (`docs/demos/release.md`) covering both the Scrum and Kanban success criteria from the requirements, with the full cumulative seed and a 50k-ticket load seed for the performance check
+- **Exit:** board interactions under 200 ms p95 at 50,000 tickets with 30 simulated people; the access audit and the accessibility audit pass; no known vulnerabilities
+- **Demo artifact:** the `v0.1.0` release image and a final end-to-end demo script (`docs/demos/release.md`) covering both the Scrum and Kanban success criteria, with the full cumulative seed and a 50k-ticket load seed for the performance check; the release gate runs the smoke test, the accessibility audit, and the benchmark
 
 **Total: about 12 weeks** for the full MVP. The Jira and Meta additions add scope to Phases 2 to 5; if the estimate grows beyond about 14 weeks, cut P1 items in this order: FR-47 (auto-close) and FR-42 (intake API) first, as you directed, then FR-48, 49, 50, 58, 59. P0 items stay. If time is tight, Phase 5 can slip to v0.2 without breaking the other success criteria (only #4 depends on it).
 

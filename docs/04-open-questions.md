@@ -137,6 +137,22 @@ Defaults chosen where the requirements were silent. Reverse any you disagree wit
 | P66 | Users and teams cannot be deleted, and teams cannot be renamed, yet. A disabled person stays on their teams. | FR-3, FR-66 |
 | P67 | Admin account actions are logged by the server, not recorded in an in-app audit trail. | FR-66 |
 
+## Phase 6 implementation decisions (please review)
+
+| # | Decision | Where |
+|---|----------|-------|
+| P68 | Sign-in is limited on **failures only**: 10 per account and 40 per client address per 15 minutes, and a good sign-in clears the account's count, so someone who types their password right is never slowed. The price: someone can deliberately lock a colleague's account for up to 15 minutes. Unknown emails are counted like real ones so the limit reveals nothing. Counters are in memory, per instance. | NFR-4 |
+| P69 | Other limits: 20 rejected intake tokens or bad GitHub signatures per address per minute; intake bursts of 30 then 2 a second per token; 1200 API requests a minute per signed-in person (`GSD_RATE_LIMIT_API_PER_MINUTE`). All can be turned off with `GSD_RATE_LIMIT=false`. | NFR-4 |
+| P70 | The client address is the connection's. `GSD_TRUST_PROXY=true` takes it from the **last** `X-Forwarded-For` entry, which is right for exactly one trusted proxy and wrong for any other setup, so it is off by default. | NFR-4 |
+| P71 | The Content-Security-Policy allows inline **styles** (the charts size themselves with style attributes) but no inline or eval scripts, no framing, and no other origins. | NFR-4 |
+| P72 | `/metrics` is off unless `GSD_METRICS_TOKEN` is set (16+ characters) and then needs it as a bearer token. The Prometheus text is hand-written rather than using a client library. Labels are route patterns, so cardinality is bounded. | NFR-8 |
+| P73 | Reports are limited to two computed at a time, share one computation across identical requests, and are reused for up to 30 seconds (`GSD_REPORT_CACHE`) unless a change succeeded through the same server. Another instance's changes can go unseen for up to the time limit. A rollup table, not a bigger cache, is the answer if an installation outgrows this. | NFR-1 |
+| P74 | The performance check is a synthetic but deterministic project (`LOAD`, 50,000 tickets) driven by 30 simulated people with a mix that is heavier on reports than a real team. "Board interactions" are the two board views, the planning view, moving a card, and re-ranking. The target is held at 200 ms in the release gate and at 500 ms in CI, where shared runners are slower and noisier. | NFR-1 |
+| P75 | Accessibility is judged by an automated axe-core audit of every page (both themes, desktop and phone width) plus keyboard checks. A screen-reader pass is not done and is listed as a limit. | NFR-6 |
+| P76 | The Go version in `go.mod` is pinned to a patch release that carries the standard-library fixes (1.26.11), and the web build moved to React Router 7 and Vite 7 to clear advisories. The scans run in CI. | NFR-4 |
+| P77 | The database pool holds at least 10 connections, or two per CPU, unless the URL sets `pool_max_conns`: pgx's own default (the CPU count, at least 4) is thin for a team on a small host. | NFR-1 |
+| P78 | Schema changes in Phase 6 only add (a column, indexes), so upgrading from a demo build needs no data migration, and there is still no automated downgrade: restore the backup. | operability |
+
 ## Open
 
 None. All questions are resolved; the next step is review and commit.

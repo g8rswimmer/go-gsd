@@ -116,14 +116,14 @@ Priority: **P0** = MVP must, **P1** = MVP should, **P2** = post-MVP.
 
 ## 5. Non-functional requirements
 
-- NFR-1 Board interactions under 200 ms p95 at 50k tickets and tens of concurrent users per install. Larger scale is explicitly not an MVP concern (no sharding, read replicas, or caching layers).
+- NFR-1 Board interactions under 200 ms p95 at 50k tickets and tens of concurrent users per install. Larger scale is explicitly not an MVP concern (no sharding, read replicas, or caching layers). *Measured at 86 ms with 30 simulated people (operator guide, "Performance"); reports are the slow part and are limited so they cannot slow the boards.*
 - NFR-2 Single-binary Go server plus PostgreSQL; deployable by Docker Compose.
 - NFR-3 All state changes recorded immutably (audit/history); metrics derivable by replay.
-- NFR-4 Passwords hashed (argon2id/bcrypt); API protected by authN/authZ on every route.
+- NFR-4 Passwords hashed (argon2id/bcrypt); API protected by authN/authZ on every route. *Every route's required role is tested in both directions; sign-in, intake, and webhook endpoints are rate limited; the UI is served with a restrictive Content-Security-Policy (operator guide, "Security").*
 - NFR-5 REST API versioned (`/api/v1`) and documented with OpenAPI.
-- NFR-6 Accessible UI (keyboard drag alternative, WCAG AA contrast).
+- NFR-6 Accessible UI (keyboard drag alternative, WCAG AA contrast). *Audited on every page with axe-core, in both themes and at phone width, plus keyboard checks; a screen-reader pass is not done (operator guide, "Accessibility").*
 - NFR-7 Automated tests: unit for domain logic and metrics, integration against real Postgres.
-- NFR-8 Structured logging, health endpoint, basic Prometheus metrics.
+- NFR-8 Structured logging, health endpoint, basic Prometheus metrics. *`/healthz`, `/readyz`, and `/metrics` (behind a token); JSON logs carry a request id that is also returned in `X-Request-Id`.*
 
 ## 6. Out of scope for MVP
 

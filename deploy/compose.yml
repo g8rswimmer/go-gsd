@@ -1,0 +1,56 @@
+# A single-host install: go-gsd, its Postgres, and Caddy for HTTPS.
+# See docs/install-guide.md. Copy .env.production.example to .env next to this file,
+# fill it in, then:
+#   docker compose up -d
+name: gsd
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: gsd
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: gsd
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gsd -d gsd"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    image: ghcr.io/g8rswimmer/go-gsd:${GSD_VERSION:-v0.1.0}
+    restart: unless-stopped
+    environment:
+      GSD_DATABASE_URL: postgres://gsd:${POSTGRES_PASSWORD}@db:5432/gsd?sslmode=disable
+      GSD_AUTO_MIGRATE: "true"
+      GSD_COOKIE_SECURE: "true"   # Caddy serves HTTPS
+      GSD_TRUST_PROXY: "true"     # exactly one proxy (Caddy) sits in front
+      GSD_ADMIN_EMAIL: ${GSD_ADMIN_EMAIL:?set GSD_ADMIN_EMAIL in .env}
+      GSD_ADMIN_PASSWORD: ${GSD_ADMIN_PASSWORD:?set GSD_ADMIN_PASSWORD in .env}
+      GSD_SECRET_KEY: ${GSD_SECRET_KEY:?set GSD_SECRET_KEY in .env}
+      GSD_GITHUB_WEBHOOK_SECRET: ${GSD_GITHUB_WEBHOOK_SECRET:-}
+      GSD_METRICS_TOKEN: ${GSD_METRICS_TOKEN:-}
+    depends_on:
+      db:
+        condition: service_healthy
+    # Not published: Caddy reaches it on the compose network.
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      GSD_DOMAIN: ${GSD_DOMAIN:?set GSD_DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on:
+      - app
+
+volumes:
+  pgdata:
+  caddy_data:
