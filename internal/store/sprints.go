@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -32,15 +33,19 @@ LEFT JOIN LATERAL (
                  FILTER (WHERE s.committed AND s.removed_at IS NULL
                          AND ` + effPoints + ` IS DISTINCT FROM s.points_at_start), 0)          AS changed_delta
     FROM sprint_tickets_snapshot s
-    LEFT JOIN tickets t ON t.id = s.ticket_id
+    -- A closed sprint's points are frozen in the snapshot, so its tickets need not be read at all.
+    LEFT JOIN tickets t ON t.id = s.ticket_id AND sp.state <> 'closed'
     WHERE s.sprint_id = sp.id
-) sc ON true`
+) sc ON true
+LEFT JOIN LATERAL (
+    SELECT count(*) AS n, COALESCE(sum(t.points), 0) AS points,
+           count(*) FILTER (WHERE t.resolved_at IS NOT NULL) AS done_n,
+           COALESCE(sum(t.points) FILTER (WHERE t.resolved_at IS NOT NULL), 0) AS done_points
+    FROM tickets t WHERE t.sprint_id = sp.id
+) tc ON true`
 
 const sprintCols = `sp.id, sp.project_id, sp.name, sp.goal, sp.state, sp.starts_on, sp.ends_on, sp.started_at, sp.completed_at,
-    (SELECT count(*) FROM tickets t WHERE t.sprint_id = sp.id),
-    COALESCE((SELECT sum(t.points) FROM tickets t WHERE t.sprint_id = sp.id), 0),
-    (SELECT count(*) FROM tickets t WHERE t.sprint_id = sp.id AND t.resolved_at IS NOT NULL),
-    COALESCE((SELECT sum(t.points) FROM tickets t WHERE t.sprint_id = sp.id AND t.resolved_at IS NOT NULL), 0),
+    tc.n, tc.points, tc.done_n, tc.done_points,
     sc.committed_count, sc.committed_points, sc.completed_count, sc.completed_points,
     sc.added_count, sc.added_points, sc.removed_count, sc.removed_points, sc.changed_count, sc.changed_delta`
 
@@ -734,14 +739,15 @@ func (s *Store) PlanningView(ctx context.Context, orgID, projectID int64, f Tick
 	f.After, f.Limit, f.SprintID = 0, 0, 0
 	view := domain.PlanningView{Sprints: []domain.SprintPlan{}}
 
-	sprints, err := s.ListSprints(ctx, orgID, projectID)
+	// Closed sprints are history, not planning: leave them out of the query, not just the page.
+	sprints, err := querySprints(ctx, s.pool, `sp.org_id = $1 AND sp.project_id = $2 AND sp.state <> 'closed'`, orgID, projectID)
 	if err != nil {
 		return view, err
 	}
+	sort.SliceStable(sprints, func(i, j int) bool { // the running sprint first, then planned ones in creation order
+		return sprints[i].State == domain.SprintActive && sprints[j].State != domain.SprintActive
+	})
 	for _, sp := range sprints {
-		if sp.State == domain.SprintClosed {
-			continue
-		}
 		conds, args := f.conditions([]any{sp.ID})
 		where := strings.Join(append([]string{"t.sprint_id = $1"}, conds...), " AND ")
 		tickets, err := s.rankedTickets(ctx, where, args, planningSprintCap)

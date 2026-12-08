@@ -1,0 +1,13 @@
+{
+  "name": "gsd-a11y",
+  "private": true,
+  "type": "module",
+  "description": "Automated accessibility audit of every page (axe-core in headless Chrome). See docs/operator-guide.md.",
+  "scripts": {
+    "audit": "node a11y.mjs"
+  },
+  "dependencies": {
+    "axe-core": "^4.14.1",
+    "puppeteer-core": "^26.0.0"
+  }
+}

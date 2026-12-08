@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { api, canConfigure, type Board, type Workflow } from "../../api";
 import { useProjectCtx } from "../../project";
-import { ErrorNote, Field, StatusBadge, errorMessage, useLoad } from "../../ui";
+import { ErrorNote, Field, ScrollRegion, StatusBadge, errorMessage, useLoad } from "../../ui";
 
 interface Col {
   key: string; // stable client key; new columns have no id yet
@@ -173,7 +173,7 @@ function ColumnEditor({ board, workflow, editable, onSaved }: { board: Board; wo
   return (
     <>
       <h3>Columns</h3>
-      <div className="table-wrap">
+      <ScrollRegion label="Columns">
         <table>
           <thead>
             <tr>
@@ -210,7 +210,7 @@ function ColumnEditor({ board, workflow, editable, onSaved }: { board: Board; wo
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollRegion>
       {editable && (
         <button
           className="secondary"
@@ -224,7 +224,7 @@ function ColumnEditor({ board, workflow, editable, onSaved }: { board: Board; wo
       )}
 
       <h3>Stages on this board</h3>
-      <div className="table-wrap">
+      <ScrollRegion label="Cycle-time statuses">
         <table>
           <thead>
             <tr>
@@ -251,7 +251,7 @@ function ColumnEditor({ board, workflow, editable, onSaved }: { board: Board; wo
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollRegion>
       <ErrorNote error={error} />
       {saved && <p role="status" className="ok">Board saved. <Link to={`/p/${project.key}`}>Open the board</Link></p>}
       {editable && <button onClick={() => void save()}>Save board</button>}

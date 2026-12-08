@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api, canManage, type ProjectRole } from "../../api";
 import { useProjectCtx } from "../../project";
-import { ErrorNote, Field, errorMessage, useLoad } from "../../ui";
+import { ErrorNote, Field, ScrollRegion, errorMessage, useLoad } from "../../ui";
 
 const ROLES: ProjectRole[] = ["contributor", "maintainer", "project_admin"];
 const roleLabel = (r: string) => r.replace("_", " ");
@@ -33,7 +33,7 @@ export function AccessSection() {
       </p>
       <ErrorNote error={members.error} />
       {members.data && (
-        <div className="table-wrap">
+        <ScrollRegion label="Project members">
           <table>
             <thead>
               <tr>
@@ -70,7 +70,7 @@ export function AccessSection() {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollRegion>
       )}
       {manage && (
         <form

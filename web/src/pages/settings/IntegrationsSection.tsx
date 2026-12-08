@@ -10,7 +10,7 @@ import {
   type Workflow,
 } from "../../api";
 import { useProjectCtx } from "../../project";
-import { ErrorNote, Field, errorMessage, fmtTime, useLoad } from "../../ui";
+import { ErrorNote, Field, ScrollRegion, errorMessage, fmtTime, useLoad } from "../../ui";
 
 /** GitHub, outbound webhooks, and the intake API: how this project talks to other systems. */
 export function IntegrationsSection() {
@@ -274,7 +274,7 @@ function Endpoint({ w, run }: { w: WebhookEndpoint; run: (a: () => Promise<unkno
           {deliveries.error && <ErrorNote error={deliveries.error} />}
           {deliveries.data && deliveries.data.length === 0 && <p className="muted">Nothing sent yet.</p>}
           {deliveries.data && deliveries.data.length > 0 && (
-            <div className="table-wrap">
+            <ScrollRegion label="Deliveries">
               <table>
                 <caption className="sr-only">Deliveries to {w.url}</caption>
                 <thead>
@@ -297,7 +297,7 @@ function Endpoint({ w, run }: { w: WebhookEndpoint; run: (a: () => Promise<unkno
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ScrollRegion>
           )}
         </div>
       )}

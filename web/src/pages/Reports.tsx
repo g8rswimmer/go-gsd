@@ -19,7 +19,7 @@ import {
 } from "../api";
 import { BarChart, ControlChart, DataTable, LineChart, StackedArea, shortDate, type ControlPoint } from "../components/charts";
 import type { ProjectCtx } from "../project";
-import { ErrorNote, Field, fmtTime, useLoad } from "../ui";
+import { ErrorNote, Field, ScrollRegion, fmtTime, useLoad } from "../ui";
 
 const TABS = [
   { id: "flow", label: "Flow" },
@@ -540,7 +540,7 @@ function SprintReportView({ r }: { r: SprintReport }) {
             <strong>{g.title}</strong> <span className="muted">{g.tickets.length} ticket{g.tickets.length === 1 ? "" : "s"} · {g.points} points · {g.note}</span>
           </summary>
           {g.tickets.length === 0 ? <p className="muted">None.</p> : (
-            <div className="table-wrap">
+            <ScrollRegion label="Report table">
               <table>
                 <thead><tr><th scope="col">Ticket</th><th scope="col">Title</th><th scope="col">Status</th><th scope="col">Points</th></tr></thead>
                 <tbody>
@@ -554,7 +554,7 @@ function SprintReportView({ r }: { r: SprintReport }) {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ScrollRegion>
           )}
         </details>
       ))}
@@ -576,13 +576,13 @@ function WorkTab({ filter, project }: { filter: ReportFilter; project: string | 
             a.count === 0 ? <Empty>There is no unfinished work.</Empty> : (
               <>
                 <Stats items={[{ label: "Unfinished tickets", value: a.count }, { label: "Average age", value: <Days n={a.mean_days} /> }, { label: "Median age", value: <Days n={a.median_days} /> }]} />
-                <div className="table-wrap">
+                <ScrollRegion label="Report table">
                   <table>
                     <caption className="sr-only">Age by status</caption>
                     <thead><tr><th scope="col">Status</th><th scope="col">Tickets</th><th scope="col">Average age (days)</th><th scope="col">Oldest (days)</th></tr></thead>
                     <tbody>{a.by_status.map((s) => (<tr key={s.status}><th scope="row">{s.status}</th><td>{s.count}</td><td>{d2(s.avg_days)}</td><td>{d2(s.max_days)}</td></tr>))}</tbody>
                   </table>
-                </div>
+                </ScrollRegion>
                 <h3>Oldest unfinished</h3>
                 <ol className="oldest">
                   {a.oldest.map((t) => (
@@ -598,13 +598,13 @@ function WorkTab({ filter, project }: { filter: ReportFilter; project: string | 
         <Loading load={load}>
           {({ rows }) =>
             rows.length === 0 ? <Empty>There is no unfinished work.</Empty> : (
-              <div className="table-wrap">
+              <ScrollRegion label="Report table">
                 <table>
                   <caption className="sr-only">Open work per assignee</caption>
                   <thead><tr><th scope="col">Person</th><th scope="col">Open tickets</th><th scope="col">In progress</th><th scope="col">Open points</th><th scope="col">Unestimated</th></tr></thead>
                   <tbody>{rows.map((r) => (<tr key={r.name}><th scope="row">{r.name}</th><td>{r.open}</td><td>{r.in_progress}</td><td>{r.open_points}</td><td>{r.unestimated}</td></tr>))}</tbody>
                 </table>
-              </div>
+              </ScrollRegion>
             )
           }
         </Loading>
@@ -660,7 +660,7 @@ function EpicDetail({ epicKey }: { epicKey: string }) {
               { label: "Unestimated", value: r.unestimated_count, hint: "Open tickets with no story points" },
             ]}
           />
-          <div className="table-wrap">
+          <ScrollRegion label="Report table">
             <table>
               <caption className="sr-only">Tickets in {epicKey}</caption>
               <thead><tr><th scope="col">Ticket</th><th scope="col">Title</th><th scope="col">Status</th><th scope="col">Points</th><th scope="col">Sprint</th></tr></thead>
@@ -676,7 +676,7 @@ function EpicDetail({ epicKey }: { epicKey: string }) {
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollRegion>
         </>
       )}
     </Loading>
@@ -718,7 +718,7 @@ function DeliveryTab({ filter }: { filter: ReportFilter }) {
                     </li>
                   ))}
                 </ul>
-                <div className="table-wrap">
+                <ScrollRegion label="Report table">
                   <table>
                     <caption className="sr-only">Completion against due dates</caption>
                     <thead>
@@ -736,7 +736,7 @@ function DeliveryTab({ filter }: { filter: ReportFilter }) {
                       ))}
                     </tbody>
                   </table>
-                </div>
+                </ScrollRegion>
               </>
             )
           }
@@ -748,7 +748,7 @@ function DeliveryTab({ filter }: { filter: ReportFilter }) {
             d.total === 0 ? <Empty>Nothing slipped in this range.</Empty> : (
               <>
                 <p className="callout" role="status"><strong>{d.total}</strong> deferral{d.total === 1 ? "" : "s"} in this range{d.total > d.items.length ? ` (showing the latest ${d.items.length})` : ""}.</p>
-                <div className="table-wrap">
+                <ScrollRegion label="Report table">
                   <table>
                     <caption className="sr-only">Deferrals</caption>
                     <thead><tr><th scope="col">Ticket</th><th scope="col">What slipped</th><th scope="col">From</th><th scope="col">To</th><th scope="col">When</th><th scope="col">By</th></tr></thead>
@@ -765,7 +765,7 @@ function DeliveryTab({ filter }: { filter: ReportFilter }) {
                       ))}
                     </tbody>
                   </table>
-                </div>
+                </ScrollRegion>
               </>
             )
           }

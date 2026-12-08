@@ -380,33 +380,67 @@ func (s *Store) BoardView(ctx context.Context, orgID, boardID int64, f TicketFil
 	if scrum {
 		f.SprintID = *sprintID // every ticket of the sprint shows, however long ago it finished
 	} else {
-		base = append(base, fmt.Sprintf("(s.category <> 'done' OR t.resolved_at > now() - interval '%d days')", DoneWindowDays))
+		// resolved_at is set exactly while a ticket is in a done status, so this is "not done,
+		// or finished lately" in a form an index can answer without joining statuses.
+		base = append(base, fmt.Sprintf("(t.resolved_at IS NULL OR t.resolved_at > now() - interval '%d days')", DoneWindowDays))
 	}
 	conds, args := f.conditions([]any{boardID, board.ProjectID, BoardColumnCap})
 	where := append(base, conds...)
-	q := `SELECT * FROM (SELECT ` + ticketCols + `, cs.column_id,
+	// Rank on ids alone, then build full cards for the few that are shown. Building a card
+	// costs several lookups, and doing it for every ticket in a column before cutting the
+	// column to its cap made the board slow in proportion to the project's size.
+	q := `SELECT * FROM (SELECT t.id, cs.column_id,
 	        row_number() OVER (PARTITION BY cs.column_id ORDER BY ` + priorityRank + `, t.updated_at DESC, t.id DESC) AS rn,
 	        count(*) OVER (PARTITION BY cs.column_id) AS total` +
 		ticketFrom + `
 	      JOIN column_statuses cs ON cs.status_id = t.status_id AND cs.board_id = $1
-	      WHERE ` + strings.Join(where, " AND ") + `) x WHERE rn <= $3 ORDER BY column_id, rn`
+	      WHERE ` + strings.Join(where, " AND ") + `) r WHERE r.rn <= $3 ORDER BY r.column_id, r.rn`
 	crows, err := s.pool.Query(ctx, q, args...)
 	if err != nil {
 		return view, fmt.Errorf("board cards: %w", err)
 	}
-	defer crows.Close()
+	type placed struct{ id, column, total int64 }
+	var order []placed
+	var ids []int64
 	for crows.Next() {
-		var colID, rn, total int64
-		t, err := scanTicketExtra(crows, &colID, &rn, &total)
-		if err != nil {
+		var pl placed
+		var rn int64
+		if err := crows.Scan(&pl.id, &pl.column, &rn, &pl.total); err != nil {
+			crows.Close()
 			return view, fmt.Errorf("scan card: %w", err)
 		}
-		if i, ok := index[colID]; ok {
-			view.Columns[i].Total = int(total)
-			view.Columns[i].Tickets = append(view.Columns[i].Tickets, t)
+		order = append(order, pl)
+		ids = append(ids, pl.id)
+	}
+	crows.Close()
+	if err := crows.Err(); err != nil {
+		return view, err
+	}
+	cards := map[int64]domain.Ticket{}
+	if len(ids) > 0 {
+		trows, err := s.pool.Query(ctx, ticketSelect+` WHERE t.id = ANY($1)`, ids)
+		if err != nil {
+			return view, fmt.Errorf("board card details: %w", err)
+		}
+		defer trows.Close()
+		for trows.Next() {
+			t, err := scanTicket(trows)
+			if err != nil {
+				return view, fmt.Errorf("scan card: %w", err)
+			}
+			cards[t.ID] = t
+		}
+		if err := trows.Err(); err != nil {
+			return view, err
 		}
 	}
-	return view, crows.Err()
+	for _, pl := range order {
+		if i, ok := index[pl.column]; ok {
+			view.Columns[i].Total = int(pl.total)
+			view.Columns[i].Tickets = append(view.Columns[i].Tickets, cards[pl.id])
+		}
+	}
+	return view, nil
 }
 
 // SetBoardCycleStatuses chooses the statuses whose first entry starts the

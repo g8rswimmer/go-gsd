@@ -1,6 +1,11 @@
 # go-gsd
 
-Get shit done: a ticket management system for developers, with Scrum and Kanban support and flow metrics. See [docs/](docs/README.md) for requirements, architecture, and the project plan.
+Get shit done: a ticket management system for developers, with Scrum and Kanban support and flow metrics. Self-hosted: one Go binary and PostgreSQL.
+
+- **Run it for real:** the [install guide](docs/install-guide.md), then the [operator guide](docs/operator-guide.md).
+- **Script against it:** the [API guide](docs/api-guide.md) and [api/openapi.yaml](api/openapi.yaml).
+- **See what it does:** the [v0.1.0 demo script](docs/demos/release.md) (`make demo`).
+- **Understand it:** [docs/](docs/README.md) for requirements, architecture, and the project plan; [CHANGELOG.md](CHANGELOG.md) for releases.
 
 ## Development
 
@@ -27,6 +32,10 @@ make demo-seed    # demo organization: users, projects, tickets, history
 make demo-smoke   # scripted API checks against the running stack
 make demo-down    # stop and delete all demo data
 
+make demo-load    # add a 50,000-ticket project for the performance check
+make demo-bench   # 30 simulated people against it; fails if board p95 is over 200 ms
+make a11y         # accessibility audit of every page (needs Chrome)
+
 make demo-replay EVENT=pr-merged KEY=GSD-12   # send a recorded GitHub webhook, as GitHub would
 make demo-receiver                            # watch outbound webhooks arrive
 ```
@@ -39,7 +48,7 @@ Demo logins (password `demo-password`): `admin@demo.test`, `bob@demo.test`, `car
 
 ## Running a published image
 
-Tagged phases are published to `ghcr.io/g8rswimmer/go-gsd:<tag>` (for example `demo-phase-1`). The image needs a Postgres and its configuration in the environment:
+For a real installation use the [install guide](docs/install-guide.md). Tagged phases and releases are published to `ghcr.io/g8rswimmer/go-gsd:<tag>` (for example `v0.1.0` or `demo-phase-1`). The image needs a Postgres and its configuration in the environment:
 
 ```sh
 docker run --rm -p 8080:8080 \
@@ -49,7 +58,11 @@ docker run --rm -p 8080:8080 \
   ghcr.io/g8rswimmer/go-gsd:demo-phase-1
 ```
 
-`GSD_ADMIN_EMAIL` and `GSD_ADMIN_PASSWORD` create the first org admin on startup. Set `GSD_COOKIE_SECURE=true` when serving over HTTPS. Behind a reverse proxy, pass the original `Host` header through (the CSRF check compares it with the request `Origin`). To load the demo data into that database, run the same image with the argument `seed`.
+`GSD_ADMIN_EMAIL` and `GSD_ADMIN_PASSWORD` create the first org admin on startup. Set `GSD_COOKIE_SECURE=true` when serving over HTTPS. Behind a reverse proxy, pass the original `Host` header through (the CSRF check compares it with the request `Origin`), and set `GSD_TRUST_PROXY=true` if exactly one proxy is in front. Every setting is in the [operator guide](docs/operator-guide.md#configuration). To load the demo data into that database, run the same image with the argument `seed`.
+
+## Security
+
+Report vulnerabilities privately; see [SECURITY.md](SECURITY.md). What protects what, the rate limits, and a hardening checklist are in the [operator guide](docs/operator-guide.md#security).
 
 ## License
 

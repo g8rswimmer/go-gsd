@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { api, canConfigure, type Component } from "../../api";
 import { useProjectCtx } from "../../project";
-import { ErrorNote, Field, errorMessage } from "../../ui";
+import { ErrorNote, Field, ScrollRegion, errorMessage } from "../../ui";
 
 export function ComponentsSection() {
   const { project, components, teams, reloadMeta } = useProjectCtx();
@@ -40,7 +40,7 @@ export function ComponentsSection() {
       {components.length === 0 ? (
         <p className="muted">No components yet.</p>
       ) : (
-        <div className="table-wrap">
+        <ScrollRegion label="Components">
           <table>
             <thead>
               <tr>
@@ -84,7 +84,7 @@ export function ComponentsSection() {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollRegion>
       )}
       {editable && (
         <form onSubmit={add} className="row card">

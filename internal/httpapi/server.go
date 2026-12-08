@@ -10,6 +10,7 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -42,17 +43,27 @@ type Deps struct {
 	GitHubSecret      string
 	Secrets           *secrets.Box
 	EscalateAfterDays int
+
+	// Limits is abuse protection; the zero value is none. MetricsToken, when set,
+	// serves /metrics to callers presenting it as a bearer token.
+	Limits       Limits
+	MetricsToken string
+
+	// ReportCacheTTL is how long a report's answer is reused; 0 computes every one afresh.
+	ReportCacheTTL time.Duration
 }
 
 // Server holds the dependencies shared by handlers.
 type Server struct {
 	Deps
 	dummyHash func() string // hash verified for unknown emails to equalize login timing
+	limits    *limiters
+	writes    atomic.Uint64 // counts successful changes, so cached reports can tell they are stale
 }
 
 // New builds the HTTP handler.
 func New(d Deps) http.Handler {
-	s := &Server{Deps: d}
+	s := &Server{Deps: d, limits: newLimiters(d.Limits)}
 	var once sync.Once
 	var hash string
 	s.dummyHash = func() string {
@@ -62,8 +73,17 @@ func New(d Deps) http.Handler {
 
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
+	r.Use(func(next http.Handler) http.Handler { // so a user's report can be matched to a log line
+		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			w.Header().Set("X-Request-Id", middleware.GetReqID(req.Context()))
+			next.ServeHTTP(w, req)
+		})
+	})
 	r.Use(middleware.Recoverer)
 	r.Use(requestLogger(d.Logger))
+	r.Use(securityHeaders(d.CookieSecure))
+	prom := newPromMetrics()
+	r.Use(prom.instrument)
 
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -79,8 +99,13 @@ func New(d Deps) http.Handler {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 
+	if d.MetricsToken != "" { // off unless the operator sets a token
+		r.Get("/metrics", s.metricsHandler(prom))
+	}
+
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Use(sameOrigin)
+		r.Use(s.countWrites)
 		r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
 			problem(w, http.StatusNotFound, "not found")
 		})
@@ -98,6 +123,7 @@ func New(d Deps) http.Handler {
 
 		r.Group(func(r chi.Router) {
 			r.Use(s.requireAuth)
+			r.Use(s.limitAPI)
 			r.Post("/auth/logout", s.logout)
 			r.Get("/me", s.me)
 			r.Patch("/me", s.updateMe)
@@ -149,12 +175,13 @@ func New(d Deps) http.Handler {
 			r.Post("/sprints/{sprintID}/complete", s.completeSprint)
 			r.Get("/boards/{boardID}/planning", s.planning)
 			r.Put("/boards/{boardID}/cycle-time-statuses", s.setCycleStatuses)
+			reports := newReportCache(d.ReportCacheTTL, s.writes.Load).wrap
 			for name, h := range s.reportRoutes() {
-				r.Get("/metrics/"+name, h)
+				r.Method(http.MethodGet, "/metrics/"+name, reports(h))
 			}
-			r.Get("/metrics/completion-rate", s.completionRate)
-			r.Get("/metrics/deferrals", s.deferrals)
-			r.Get("/metrics/velocity", s.velocity)
+			r.Method(http.MethodGet, "/metrics/completion-rate", reports(http.HandlerFunc(s.completionRate)))
+			r.Method(http.MethodGet, "/metrics/deferrals", reports(http.HandlerFunc(s.deferrals)))
+			r.Method(http.MethodGet, "/metrics/velocity", reports(http.HandlerFunc(s.velocity)))
 			r.Get("/sprints/{sprintID}/progress", s.sprintProgress)
 			r.Get("/sprints/{sprintID}/report", s.sprintReport)
 			r.Get("/tickets/{ticketKey}/epic-report", s.epicReport)
@@ -227,6 +254,14 @@ func spaHandler(static fs.FS) http.HandlerFunc {
 				return
 			}
 			req.URL.Path = "/"
+			name = "index.html"
+		}
+		// Built assets carry a hash of their content in the name, so they can be kept forever;
+		// the page that names them must be fetched afresh to see a new version.
+		if strings.HasPrefix(name, "assets/") {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "no-cache")
 		}
 		files.ServeHTTP(w, req)
 	}
@@ -247,4 +282,45 @@ func requestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 			)
 		})
 	}
+}
+
+// securityHeaders sets the headers that keep the browser from doing things the
+// app never asks for: framing the page, sniffing types, or loading scripts and
+// styles from anywhere but this server. HSTS is sent only when the install says
+// it is served over HTTPS.
+func securityHeaders(https bool) func(http.Handler) http.Handler {
+	const csp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
+		"connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			h := w.Header()
+			h.Set("Content-Security-Policy", csp)
+			h.Set("X-Content-Type-Options", "nosniff")
+			h.Set("X-Frame-Options", "DENY")
+			h.Set("Referrer-Policy", "same-origin")
+			h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+			if https {
+				h.Set("Strict-Transport-Security", "max-age=31536000")
+			}
+			if strings.HasPrefix(r.URL.Path, "/api/") {
+				h.Set("Cache-Control", "no-store") // API answers are per person and never reusable
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// countWrites notes every API change that succeeded.
+func (s *Server) countWrites(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
+			next.ServeHTTP(w, r)
+			return
+		}
+		ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+		next.ServeHTTP(ww, r)
+		if st := ww.Status(); st == 0 || st < 400 {
+			s.writes.Add(1)
+		}
+	})
 }

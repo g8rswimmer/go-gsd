@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { api, type OrgRole, type Team, type User } from "../api";
 import { useAuth } from "../auth";
-import { ErrorNote, Field, errorMessage, useLoad } from "../ui";
+import { ErrorNote, Field, ScrollRegion, errorMessage, useLoad } from "../ui";
 
 type Panel = { user: User; kind: "edit" | "password" } | null;
 
@@ -52,7 +52,7 @@ export function People() {
       <section aria-labelledby="users-heading">
         <h2 id="users-heading">Accounts</h2>
         {users.data && (
-          <div className="table-wrap">
+          <ScrollRegion label="Accounts">
             <table>
               <thead>
                 <tr>
@@ -83,7 +83,7 @@ export function People() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollRegion>
         )}
         {panel?.kind === "edit" && (
           <EditUser key={panel.user.id} user={panel.user} onCancel={() => setPanel(null)}

@@ -1,4 +1,4 @@
-.PHONY: build test test-integration lint vet web run db-up db-down demo demo-seed demo-smoke demo-replay demo-receiver demo-down ci
+.PHONY: build test test-integration lint vet web run db-up db-down demo demo-seed demo-smoke demo-load demo-bench a11y demo-replay demo-receiver demo-down ci
 
 VERSION ?= dev
 DEMO_COMPOSE := docker compose -f deploy/demo/compose.yml
@@ -43,6 +43,20 @@ demo-seed:
 
 demo-smoke:
 	./scripts/demo-smoke.sh
+
+# Performance check (docs/operator-guide.md, "Performance"): a LOAD project of 50,000 tickets
+# with a year of history, then 30 simulated people against it. Fails if a board
+# interaction's 95th percentile is over 200 ms. TICKETS, DURATION, USERS, and BOARD_P95 can be set.
+# Thirty people at 200 ms needs a host with 4 or more CPUs (docs/operator-guide.md, "Sizing").
+demo-load:
+	$(DEMO_COMPOSE) run --rm app seed-load --tickets $${TICKETS:-50000}
+
+demo-bench:
+	$(DEMO_COMPOSE) run --rm app bench --url http://app:8080 --duration $${DURATION:-30s} --users $${USERS:-30} --board-p95 $${BOARD_P95:-200ms}
+
+# Accessibility audit of every page, dark and light, desktop and phone (needs Chrome and a seeded demo).
+a11y:
+	cd scripts/a11y && npm ci && node a11y.mjs
 
 # Send a recorded GitHub webhook to the demo, as if GitHub had:
 #   make demo-replay EVENT=pr-opened KEY=GSD-12     (events: pr-opened pr-merged pr-closed pr-draft pr-reopened push ping)

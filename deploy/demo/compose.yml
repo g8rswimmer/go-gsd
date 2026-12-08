@@ -30,6 +30,8 @@ services:
       # The demo's receiver is on the private network, which webhooks may not reach by default.
       GSD_WEBHOOK_ALLOW_PRIVATE: "true"
       GSD_REMINDER_INTERVAL: 1h
+      # Demo-only: lets you look at /metrics (docs/demos/release.md). A real install sets its own, or none.
+      GSD_METRICS_TOKEN: demo-metrics-token-0000
     ports:
       - "${GSD_PORT:-8080}:8080"
     depends_on:
@@ -44,3 +46,6 @@ services:
       args:
         VERSION: ${GSD_VERSION:-demo}
     command: ["receive", "--addr", ":9000"]
+    # The image's health check asks the app's port; the receiver is not the app.
+    healthcheck:
+      disable: true

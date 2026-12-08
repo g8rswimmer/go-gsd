@@ -93,17 +93,36 @@ func (s *Server) revokeIntakeToken(w http.ResponseWriter, r *http.Request) {
 // to (FR-42). It is public in the sense that it takes no session: the bearer
 // token is the credential, and it carries contributor-level rights in one project.
 func (s *Server) intakeTicket(w http.ResponseWriter, r *http.Request) {
+	ip := s.limits.clientIP(r)
+	if s.limits.tokenIP != nil {
+		if wait, blocked := s.limits.tokenIP.blocked(ip); blocked {
+			tooMany(w, wait, "too many rejected requests from this address")
+			return
+		}
+	}
+	reject := func(detail string) {
+		if s.limits.tokenIP != nil {
+			s.limits.tokenIP.record(ip)
+		}
+		w.Header().Set("WWW-Authenticate", `Bearer realm="gsd-intake"`)
+		problem(w, http.StatusUnauthorized, detail)
+	}
 	token, found := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !found || !strings.HasPrefix(token, intakeTokenPrefix) {
-		w.Header().Set("WWW-Authenticate", `Bearer realm="gsd-intake"`)
-		problem(w, http.StatusUnauthorized, "send an intake token as Authorization: Bearer gsdi_...")
+		reject("send an intake token as Authorization: Bearer gsdi_...")
 		return
 	}
-	orgID, projectID, _, tokenName, err := s.Store.AuthenticateIntake(r.Context(), hashIntakeToken(token))
+	tokenHash := hashIntakeToken(token)
+	orgID, projectID, _, tokenName, err := s.Store.AuthenticateIntake(r.Context(), tokenHash)
 	if err != nil {
-		w.Header().Set("WWW-Authenticate", `Bearer realm="gsd-intake"`)
-		problem(w, http.StatusUnauthorized, "that intake token is not valid, or has been revoked")
+		reject("that intake token is not valid, or has been revoked")
 		return
+	}
+	if s.limits.intake != nil {
+		if wait, ok := s.limits.intake.take(string(tokenHash)); !ok {
+			tooMany(w, wait, "this intake token is sending too fast")
+			return
+		}
 	}
 
 	var req struct {

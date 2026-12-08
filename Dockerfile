@@ -19,4 +19,5 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}"
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/gsd /gsd
 EXPOSE 8080
+HEALTHCHECK --interval=10s --timeout=4s --start-period=10s --retries=3 CMD ["/gsd", "healthcheck"]
 ENTRYPOINT ["/gsd"]

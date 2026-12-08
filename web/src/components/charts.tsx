@@ -1,3 +1,4 @@
+import { ScrollRegion } from "../ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 /*
@@ -289,7 +290,7 @@ export function DataTable({ caption, columns, rows }: { caption: string; columns
   return (
     <details className="data-table">
       <summary>Show the numbers</summary>
-      <div className="table-wrap">
+      <ScrollRegion label="Chart data">
         <table>
           <caption className="sr-only">{caption}</caption>
           <thead>
@@ -301,7 +302,7 @@ export function DataTable({ caption, columns, rows }: { caption: string; columns
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollRegion>
     </details>
   );
 }

@@ -35,6 +35,25 @@ jobs:
           install-mode: goinstall
       - run: go test -race -count=1 ./...
 
+  # Known-vulnerability scans of what ships and of the audit tooling. A new advisory fails
+  # this job: update the dependency (or the Go version in go.mod) rather than ignoring it.
+  vulnerabilities:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go install golang.org/x/vuln/cmd/govulncheck@latest
+      - run: govulncheck ./...
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm audit
+        working-directory: web
+      - run: npm audit
+        working-directory: scripts/a11y
+
   web:
     runs-on: ubuntu-latest
     steps:
@@ -63,6 +82,16 @@ jobs:
           curl -fsS http://localhost:8080/api/v1/version
           curl -fsS http://localhost:8080/ | grep -q "<title>go-gsd</title>"
           make demo-smoke
+      - name: Accessibility audit
+        run: make a11y
+      # The 200 ms target at 30 people needs 4 or more CPUs. A CI runner has about 2 slow shared ones
+      # (loading the data takes minutes, and 10 people measured 660 ms there), so this only catches a
+      # real regression: before the performance work the same test gave several seconds on a fast machine.
+      # The numbers are in the log either way.
+      - name: Performance check at 50,000 tickets
+        run: |
+          make demo-load
+          DURATION=20s USERS=10 BOARD_P95=2000ms make demo-bench
       - if: failure()
         run: docker compose -f deploy/demo/compose.yml logs
       - if: always()

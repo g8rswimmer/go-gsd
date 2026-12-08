@@ -174,7 +174,7 @@ export function Notifications() {
                 <span className="muted small">{fmtTime(n.created_at)}</span>
               </div>
               {!n.read_at && (
-                <button className="secondary" onClick={() => void read(n)} aria-label="Mark as read">Mark read</button>
+                <button className="secondary" onClick={() => void read(n)}>Mark read</button>
               )}
             </li>
           ))}

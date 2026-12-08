@@ -1,10 +1,10 @@
 import type { Ticket } from "../api";
 import { TicketLink } from "../ticketLink";
-import { DueBadge, PriorityMark, StatusBadge, fmtDuration } from "../ui";
+import { DueBadge, PriorityMark, ScrollRegion, StatusBadge, fmtDuration } from "../ui";
 
 export function TicketTable({ tickets }: { tickets: Ticket[] }) {
   return (
-    <div className="table-wrap">
+    <ScrollRegion label="Tickets">
       <table>
         <thead>
           <tr>
@@ -45,6 +45,6 @@ export function TicketTable({ tickets }: { tickets: Ticket[] }) {
           ))}
         </tbody>
       </table>
-    </div>
+    </ScrollRegion>
   );
 }
