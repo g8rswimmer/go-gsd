@@ -144,7 +144,12 @@ func (s *Server) metricsHandler(m *promMetrics) http.HandlerFunc {
 			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 			defer cancel()
 			if jobs, err := s.Store.JobCounts(ctx); err == nil {
-				b.WriteString("# HELP gsd_jobs Background jobs by state (pending, running, failed).\n# TYPE gsd_jobs gauge\n")
+				for _, st := range []string{"pending", "running", "done", "failed"} { // a state with no jobs is zero, not absent
+					if _, ok := jobs[st]; !ok {
+						jobs[st] = 0
+					}
+				}
+				b.WriteString("# HELP gsd_jobs Background jobs by state (pending, running, done, failed).\n# TYPE gsd_jobs gauge\n")
 				states := make([]string, 0, len(jobs))
 				for st := range jobs {
 					states = append(states, st)

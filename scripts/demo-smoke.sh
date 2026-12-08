@@ -500,6 +500,23 @@ case "$BODY" in *"$smk_email"*) fail "a disabled person is listed for members: $
 req alice GET '/users?include_disabled=true'
 expect 200 "an org admin can still list them" "$smk_email"
 
+# Hardening: browser protections, request ids, metrics off without a token, and the sign-in limit.
+headers="$(curl -sSI "$BASE/")"
+case "$headers" in *[Cc]ontent-[Ss]ecurity-[Pp]olicy:*"script-src 'self'"*) ok "the UI is served with a Content-Security-Policy" ;; *) fail "no CSP on the UI: $headers" ;; esac
+case "$headers" in *[Xx]-[Ff]rame-[Oo]ptions:*DENY*) ok "and cannot be framed" ;; *) fail "framing is allowed: $headers" ;; esac
+case "$headers" in *[Xx]-[Rr]equest-[Ii]d:*) ok "every answer carries a request id" ;; *) fail "no X-Request-Id: $headers" ;; esac
+status="$(curl -sS -o /dev/null -w '%{http_code}' "$BASE/metrics")"
+[ "$status" != 200 ] || fail "/metrics is served without a token"
+ok "/metrics is not served without a token"
+ghost="ghost$(date +%s)$$@demo.test"
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  req anon POST /auth/login "{\"email\":\"$ghost\",\"password\":\"wrong-password-$i\"}"
+  [ "$STATUS" = 401 ] || fail "failed sign-in $i: HTTP $STATUS, want 401: $BODY"
+done
+ok "ten failed sign-ins for one address are refused one by one"
+req anon POST /auth/login "{\"email\":\"$ghost\",\"password\":\"wrong-password-11\"}"
+expect 429 "the eleventh is rate limited"
+
 # Clean up so the script can be re-run against the same demo data.
 for k in "$dave_key" "$admin_key" "$web_key" "$one" "$two" "$pr_key" "$intake_key" "$smk_key"; do
   req alice DELETE "/tickets/$k"

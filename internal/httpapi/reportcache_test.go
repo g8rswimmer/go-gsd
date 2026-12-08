@@ -17,7 +17,7 @@ func get(c http.Handler, target string) *httptest.ResponseRecorder {
 
 func TestReportCacheReusesAndExpires(t *testing.T) {
 	var calls atomic.Int32
-	c := newReportCache(time.Minute)
+	c := newReportCache(time.Minute, func() uint64 { return 0 })
 	clock := &fakeClock{t: time.Unix(5000, 0)}
 	c.now = clock.now
 	h := c.wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -41,9 +41,27 @@ func TestReportCacheReusesAndExpires(t *testing.T) {
 	}
 }
 
+// A change made through the server shows in the next report, however fresh the cached one is.
+func TestReportCacheIsInvalidatedByWrites(t *testing.T) {
+	var calls atomic.Int32
+	var version atomic.Uint64
+	h := newReportCache(time.Hour, version.Load).wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1) }))
+	get(h, "/x")
+	get(h, "/x")
+	if calls.Load() != 1 {
+		t.Fatalf("calls = %d, want 1 before any write", calls.Load())
+	}
+	version.Add(1)
+	get(h, "/x")
+	get(h, "/x")
+	if calls.Load() != 2 {
+		t.Fatalf("calls = %d, want 2 after a write", calls.Load())
+	}
+}
+
 func TestReportCacheKeepsErrorsOut(t *testing.T) {
 	var calls atomic.Int32
-	h := newReportCache(time.Minute).wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := newReportCache(time.Minute, func() uint64 { return 0 }).wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		http.Error(w, "bad range", http.StatusBadRequest)
 	}))
@@ -59,7 +77,7 @@ func TestReportCacheKeepsErrorsOut(t *testing.T) {
 
 func TestReportCacheOffStillComputes(t *testing.T) {
 	var calls atomic.Int32
-	h := newReportCache(0).wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1) }))
+	h := newReportCache(0, func() uint64 { return 0 }).wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1) }))
 	get(h, "/x")
 	get(h, "/x")
 	if calls.Load() != 2 {
@@ -72,7 +90,7 @@ func TestReportCacheOffStillComputes(t *testing.T) {
 func TestReportCacheCoalescesAndBounds(t *testing.T) {
 	var calls, running, peak atomic.Int32
 	release := make(chan struct{})
-	h := newReportCache(time.Minute).wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := newReportCache(time.Minute, func() uint64 { return 0 }).wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		n := running.Add(1)
 		for {

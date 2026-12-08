@@ -10,6 +10,7 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -57,6 +58,7 @@ type Server struct {
 	Deps
 	dummyHash func() string // hash verified for unknown emails to equalize login timing
 	limits    *limiters
+	writes    atomic.Uint64 // counts successful changes, so cached reports can tell they are stale
 }
 
 // New builds the HTTP handler.
@@ -71,6 +73,12 @@ func New(d Deps) http.Handler {
 
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
+	r.Use(func(next http.Handler) http.Handler { // so a user's report can be matched to a log line
+		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			w.Header().Set("X-Request-Id", middleware.GetReqID(req.Context()))
+			next.ServeHTTP(w, req)
+		})
+	})
 	r.Use(middleware.Recoverer)
 	r.Use(requestLogger(d.Logger))
 	r.Use(securityHeaders(d.CookieSecure))
@@ -97,6 +105,7 @@ func New(d Deps) http.Handler {
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Use(sameOrigin)
+		r.Use(s.countWrites)
 		r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
 			problem(w, http.StatusNotFound, "not found")
 		})
@@ -166,7 +175,7 @@ func New(d Deps) http.Handler {
 			r.Post("/sprints/{sprintID}/complete", s.completeSprint)
 			r.Get("/boards/{boardID}/planning", s.planning)
 			r.Put("/boards/{boardID}/cycle-time-statuses", s.setCycleStatuses)
-			reports := newReportCache(d.ReportCacheTTL).wrap
+			reports := newReportCache(d.ReportCacheTTL, s.writes.Load).wrap
 			for name, h := range s.reportRoutes() {
 				r.Method(http.MethodGet, "/metrics/"+name, reports(h))
 			}
@@ -299,4 +308,19 @@ func securityHeaders(https bool) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// countWrites notes every API change that succeeded.
+func (s *Server) countWrites(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
+			next.ServeHTTP(w, r)
+			return
+		}
+		ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+		next.ServeHTTP(ww, r)
+		if st := ww.Status(); st == 0 || st < 400 {
+			s.writes.Add(1)
+		}
+	})
 }

@@ -33,8 +33,8 @@ func LoadEmail(n int) string {
 // SeedLoad fills one project (LOAD) with n tickets and a year of history for
 // performance testing: events for every move, comments, labels, epics, 26
 // closed sprints with snapshots, a running sprint, and planned sprints. It is
-// set-based SQL and deterministic, so 50,000 tickets load in seconds and two runs
-// give the same data. It refuses to run twice. passwordHash is given to the load
+// set-based SQL and deterministic, so 50,000 tickets load in under two minutes and
+// two runs give the same data. It refuses to run twice. passwordHash is given to the load
 // users.
 func (s *Store) SeedLoad(ctx context.Context, orgID int64, n int, passwordHash string) (LoadSeedResult, error) {
 	if n < 300 {

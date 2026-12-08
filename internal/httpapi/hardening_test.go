@@ -202,6 +202,9 @@ func TestSecurityHeaders(t *testing.T) {
 			t.Errorf("%s = %q, want %q", h, got, want)
 		}
 	}
+	if resp.Header.Get("X-Request-Id") == "" {
+		t.Error("no X-Request-Id: a user's report cannot be matched to a log line")
+	}
 	csp := resp.Header.Get("Content-Security-Policy")
 	for _, must := range []string{"default-src 'self'", "script-src 'self'", "frame-ancestors 'none'", "object-src 'none'"} {
 		if !strings.Contains(csp, must) {
@@ -249,6 +252,7 @@ func TestMetricsEndpoint(t *testing.T) {
 		`gsd_http_request_duration_seconds_bucket{method="GET",route="/api/v1/projects",le="+Inf"} 1`,
 		`gsd_http_request_duration_seconds_count{method="GET",route="/api/v1/projects"} 1`,
 		`gsd_db_connections{state="max"}`,
+		`gsd_jobs{state="pending"} 0`, // present even with no jobs, so an alert on it has a series to read
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("metrics lack %q", want)
@@ -256,5 +260,24 @@ func TestMetricsEndpoint(t *testing.T) {
 	}
 	if strings.Contains(body, "NOPE-1") {
 		t.Error("metrics carry a ticket key as a label")
+	}
+}
+
+// The report cache never hides a change made through the server.
+func TestReportsShowChangesAtOnce(t *testing.T) {
+	e := newEnv(t, func(d *Deps) { d.ReportCacheTTL = time.Hour })
+	admin := e.login("admin@example.com", domain.RoleAdmin)
+	p := admin.createProject("RPT")
+	url := "/api/v1/metrics/workload?project=" + p.Key
+	workload := func() string { return string(admin.must(http.StatusOK, "GET", url, nil)) }
+
+	admin.createTicket(p.Key, map[string]any{"title": "one", "type": "task", "assignee_id": admin.User.ID, "points": 3})
+	first := workload()
+	if again := workload(); again != first {
+		t.Fatal("an unchanged report differed between two reads")
+	}
+	admin.createTicket(p.Key, map[string]any{"title": "two", "type": "task", "assignee_id": admin.User.ID, "points": 5})
+	if after := workload(); after == first {
+		t.Fatalf("a new ticket did not show in the next report: %s", after)
 	}
 }

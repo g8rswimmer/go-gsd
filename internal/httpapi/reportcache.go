@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -15,6 +16,10 @@ import (
 // granularity, so identical requests share one answer for a short while, and at
 // most a few are computed at once so that boards and tickets stay quick while
 // someone opens every report.
+//
+// A change made through this server shows in the next report: every successful write
+// bumps a version that is part of the cache key. The time limit only bounds how long
+// another server instance's changes can go unseen.
 
 const (
 	maxCachedReports   = 256
@@ -29,16 +34,17 @@ type cachedResponse struct {
 }
 
 type reportCache struct {
-	ttl   time.Duration
-	now   func() time.Time
-	mu    sync.Mutex
-	items map[string]cachedResponse
-	group singleflight.Group
-	slots chan struct{}
+	version func() uint64 // changes whenever anything is written
+	ttl     time.Duration
+	now     func() time.Time
+	mu      sync.Mutex
+	items   map[string]cachedResponse
+	group   singleflight.Group
+	slots   chan struct{}
 }
 
-func newReportCache(ttl time.Duration) *reportCache {
-	return &reportCache{ttl: ttl, now: time.Now, items: map[string]cachedResponse{}, slots: make(chan struct{}, maxReportsComputed)}
+func newReportCache(ttl time.Duration, version func() uint64) *reportCache {
+	return &reportCache{version: version, ttl: ttl, now: time.Now, items: map[string]cachedResponse{}, slots: make(chan struct{}, maxReportsComputed)}
 }
 
 // bufferedWriter records a response so it can be replayed to everyone waiting on it.
@@ -60,7 +66,7 @@ func (c *reportCache) wrap(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		key := r.URL.RequestURI()
+		key := strconv.FormatUint(c.version(), 10) + " " + r.URL.RequestURI()
 		if c.ttl > 0 {
 			c.mu.Lock()
 			hit, ok := c.items[key]

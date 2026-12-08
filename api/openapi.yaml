@@ -3,10 +3,16 @@ info:
   title: go-gsd API
   version: 0.1.0
   description: |
-    REST API for go-gsd. Endpoints are added per phase; this is Phase 3: accounts,
-    teams, projects, tickets, comments, history, configurable workflows, Kanban
-    and scrum boards, sprints and backlog ranking, components, templates,
-    checklists, and saved filters.
+    REST API for go-gsd, v0.1.0: accounts and people, teams, projects, tickets,
+    comments, history, configurable workflows, Kanban and scrum boards, sprints
+    and backlog ranking, components, templates, checklists, saved filters,
+    reports, GitHub, outbound webhooks, notifications, and the intake API. The
+    API guide (docs/api-guide.md) covers sign-in, errors, paging, limits, and
+    webhook signatures.
+
+    Any request can be answered 429 (Too Many Requests, with Retry-After) when a
+    rate limit is exceeded, and carries an X-Request-Id header that matches the
+    server's log line.
 
     Authentication is a session cookie (`gsd_session`) from `POST /auth/login`.
     Every authenticated user can read every project. Changing a project needs a
