@@ -30,7 +30,10 @@ Priority: **P0** = MVP must, **P1** = MVP should, **P2** = post-MVP.
 - FR-1 (P0) Local account login (email + password), session/JWT.
 - FR-2 (P0) Org roles: `admin` and `member`. Every authenticated user can **view all projects** (read-only), including boards, backlogs, tickets, and metrics.
 - FR-65 (P0) **Per-project permissions.** Mutating a project (create/edit/transition tickets, comment, rank, add to sprint) requires a project role: `contributor` (create and edit **any** ticket in the project, comment, transition, rank, add tickets to sprints), `maintainer` (adds sprint management, board and workflow configuration, WIP limits), `project_admin` (adds project membership and settings). Users without a project role are implicit viewers. Org `admin` has all rights everywhere.
-- FR-3 (P0) Create/manage teams and membership.
+- FR-3 (P0) Create/manage teams and membership. *The people and teams screens arrived in Phase 5b (see FR-66).*
+- FR-66 (P0) **People administration.** An org admin can add a person, change their name, email, and org role, set a new password for them, and disable or re-enable the account, all in the UI. Disabling ends the person's sessions and blocks sign-in but keeps their history, project roles, and assignments. The last active admin cannot be demoted or disabled, and nobody can disable themself.
+- FR-67 (P1) **Self-service account.** Anyone can change their own display name and password (the current password is required, and their other sessions end).
+- FR-68 (P1) **Operator recovery.** `gsd passwd` resets any account's password, and re-enables it, from the server, for an install where every admin is locked out.
 - FR-4 (P2) SSO (OIDC/SAML).
 
 ### 4.2 Projects and tickets

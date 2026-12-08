@@ -42,7 +42,7 @@ These were not specified in the requirements; Phase 1 picked a default so work c
 | P4 | Deleting a ticket is allowed for maintainers and up, and hard-deletes its comments and history. | FR-6, FR-65 |
 | P5 | Phase 1 allows any-to-any status transitions; configurable transitions arrive in Phase 2. | FR-14 |
 | P6 | Sub-task needs a parent that is not an epic or sub-task; epics have no parent; parents must be in the same project. | FR-6 |
-| P7 | Sessions last 7 days, are not renewed, and there is no password change/reset or user disable yet. | FR-1 |
+| P7 | Sessions last 7 days and are not renewed. *(Password change, reset, and account disabling arrived in Phase 5b: P60-P67.)* | FR-1 |
 | P8 | Descriptions and comments are plain text in Phase 1 (no markdown rendering yet). | FR-6 |
 | P9 | The first admin on a real install is created from `GSD_ADMIN_EMAIL` / `GSD_ADMIN_PASSWORD`; the demo seed creates its own accounts. | FR-1 |
 | P10 | Hand-written SQL with pgx instead of `sqlc` (architecture updated). | NFR |
@@ -123,6 +123,19 @@ Defaults chosen where the requirements were silent. Reverse any you disagree wit
 | P57 | A dedupe key matches **open** tickets only, per project; once resolved, a repeat opens a new ticket. `group` counts the repeat and comments; `skip` (default) returns the existing ticket. Intake tokens are per project with contributor rights, hashed at rest. | FR-42 |
 | P58 | Listing webhook endpoints and intake tokens needs the project-admin role, unlike most reads, because URLs can carry credentials. | FR-39 |
 | P59 | The seeded demo starts each person with an empty inbox plus a few deliberate notifications, and includes a public demo intake token. Both are demo-only. | demo |
+
+## Phase 5b implementation decisions (please review)
+
+| # | Decision | Where |
+|---|----------|-------|
+| P60 | Accounts are **disabled, never deleted**: history names people, so a deleted account would leave holes. A disabled account cannot sign in, loses its sessions, cannot be newly added to a project, is hidden from pickers, and is skipped for notifications and reminders. Its project roles, team membership, and assigned tickets stay, so work it held remains visible and re-enabling restores everything. The API does not yet refuse assigning a ticket to a disabled account; the pickers just do not offer one. | FR-66 |
+| P61 | An admin sets a person's starting password and passes it on out of band. There are no email invitations or reset links (email is post-MVP, FR-41), and no forced change at first sign-in. | FR-66 |
+| P62 | A password reset, a disable, and a person changing their own password all end sessions. A self-change and an admin resetting their own password keep the session in use. | FR-66, FR-67 |
+| P63 | The last active admin cannot be demoted or disabled, and nobody can disable themself. An admin can demote themself when another active admin exists. A disabled admin does not count. | FR-66 |
+| P64 | `gsd passwd` is the recovery path when no admin can sign in: it sets the password, ends sessions, and re-enables the account. It reads the email and password from the environment, not arguments. | FR-68 |
+| P65 | An admin can change a person's email. Mentions are the part before the `@` (P55), so a changed email changes the person's `@name`. Anyone can change only their own display name. | FR-66, FR-67 |
+| P66 | Users and teams cannot be deleted, and teams cannot be renamed, yet. A disabled person stays on their teams. | FR-3, FR-66 |
+| P67 | Admin account actions are logged by the server, not recorded in an in-app audit trail. | FR-66 |
 
 ## Open
 

@@ -71,6 +71,15 @@ Gate steps: build tagged and image published, fresh `compose up` plus seed verif
 - **Exit:** a merged PR referencing `GSD-42` moves the ticket to Done
 - **Demo artifact:** `demo-phase-5` build; includes a GitHub webhook replay tool with recorded sample payloads (PR opened, merged) so the flow can be demoed without a live GitHub repo, plus a sample intake API call; script covers PR linking, PR-driven transition, reminders for overdue tickets, and notifications; see `docs/demos/phase-5.md`
 
+## Phase 5b - People administration (a few days)
+Added after Phase 5, once it was clear an install had no way to manage its people from the app.
+- Org-admin People page: add a person, edit name/email/role, reset a password, disable or re-enable (FR-66)
+- Teams: create, add and remove members, in the UI (FR-3)
+- Account page: change your own name and password (FR-67)
+- `gsd passwd` operator recovery (FR-68)
+- **Exit:** an admin can bring a new person on, change their access, and shut their account off, entirely from the UI, and a disabled person is locked out at once
+- **Demo artifact:** `demo-phase-5b` build; the demo seed is unchanged (the script adds and disables a person live); script covers each admin action, the last-admin guard, and the account page; see `docs/demos/phase-5b.md`
+
 ## Phase 6 - Hardening and release (1 week)
 - Security pass (RBAC audit, rate limits, secrets), accessibility pass
 - Performance test at 50k tickets, index tuning
@@ -92,7 +101,7 @@ Each milestone closes with its demo artifact (see the phase gate above).
 | M4 Metrics | End of Phase 4 | `demo-phase-4`, `docs/demos/phase-4.md` |
 | M5 MVP release v0.1.0 | End of Phase 6 | `v0.1.0`, `docs/demos/release.md` |
 
-Phases 0 and 5 also produce demo artifacts even though they are not named milestones.
+Phases 0, 5, and 5b also produce demo artifacts even though they are not named milestones.
 
 ## Risks
 
