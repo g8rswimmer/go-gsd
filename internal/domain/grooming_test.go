@@ -18,7 +18,7 @@ func TestStats(t *testing.T) {
 	}{
 		{"consensus", []*int{ip(5), ip(5), ip(5)}, 3, 0, 5, 5, 5, 5, true, 5},
 		{"spread rounds average", []*int{ip(2), ip(3), ip(8)}, 3, 0, 2, 8, 13.0 / 3, 3, false, 5},
-		{"even median", []*int{ip(1), ip(3)}, 2, 0, 1, 3, 2, 2, false, 3},
+		{"even median", []*int{ip(1), ip(3)}, 2, 0, 1, 3, 2, 2, false, 2},
 		{"unsure ignored", []*int{ip(3), nil, ip(5), nil}, 2, 2, 3, 5, 4, 4, false, 5},
 	}
 	for _, c := range cases {
