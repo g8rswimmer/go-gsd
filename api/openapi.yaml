@@ -1327,6 +1327,45 @@ paths:
         "400": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+  /grooming-sessions/{sessionID}/tickets/{ticketKey}/accept:
+    post:
+      summary: Settle the revealed ticket on a card (maintainer) and write it to the ticket as an ordinary points edit - ticket history, scope-change tracking, and webhooks apply. The ticket may be opened again later for a new round.
+      parameters:
+        - { $ref: "#/components/parameters/SessionID" }
+        - { $ref: "#/components/parameters/TicketKey" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [points]
+              properties:
+                points: { type: integer, enum: [1, 2, 3, 5, 8, 13], description: Usually the suggested card in the revealed statistics }
+      responses:
+        "200":
+          description: The session with its updated queue
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GroomingDetail" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /grooming-sessions/{sessionID}/tickets/{ticketKey}/skip:
+    post:
+      summary: Set a ticket aside without estimating it (maintainer); it can be opened again later
+      parameters:
+        - { $ref: "#/components/parameters/SessionID" }
+        - { $ref: "#/components/parameters/TicketKey" }
+      responses:
+        "200":
+          description: The session with its updated queue
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GroomingDetail" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
   /projects/{key}/epics:
     get:
       summary: Each epic with the progress of its children and their sub-tasks
@@ -2399,6 +2438,7 @@ components:
         ticket_count: { type: integer }
         accepted_count: { type: integer }
         skipped_count: { type: integer }
+        accepted_points: { type: integer, description: Sum of the points accepted so far }
         created_at: { type: string, format: date-time }
         started_at: { type: string, format: date-time, nullable: true }
         closed_at: { type: string, format: date-time, nullable: true }

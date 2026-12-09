@@ -98,6 +98,8 @@ var accessRules = map[string]rule{
 	"PUT /grooming-sessions/{sessionID}/tickets/{ticketKey}/vote":    {level: lvContributor},
 	"POST /grooming-sessions/{sessionID}/tickets/{ticketKey}/reveal": {level: lvMaintainer},
 	"POST /grooming-sessions/{sessionID}/tickets/{ticketKey}/revote": {level: lvMaintainer},
+	"POST /grooming-sessions/{sessionID}/tickets/{ticketKey}/accept": {level: lvMaintainer},
+	"POST /grooming-sessions/{sessionID}/tickets/{ticketKey}/skip":   {level: lvMaintainer},
 	"PATCH /sprints/{sprintID}":                                      {level: lvMaintainer},
 	"DELETE /sprints/{sprintID}":                                     {level: lvMaintainer},
 	"POST /sprints/{sprintID}/start":                                 {level: lvMaintainer},

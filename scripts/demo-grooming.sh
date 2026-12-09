@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase 7 demo (M2): grooming sessions through the real API.
+# Phase 7 demo (M3): grooming sessions through the real API.
 # Run against a running, seeded demo stack (make demo && make demo-seed). It
 # creates a scratch session and three scratch tickets in the APP project and
 # removes them at the end, so it can be re-run.
@@ -142,6 +142,29 @@ expect 200 "Round 2: Bob votes 5"
 req bob POST "$S/tickets/$TC/reveal"
 expect 200 "Bob reveals round 2" '"consensus":true'
 ok "everyone agrees on 5"
+
+step "M3: accept the points; they land on the ticket"
+req bob GET "/tickets/$TC"
+refute "$TC has no estimate yet" '"points":5'
+req carol POST "$S/tickets/$TC/accept" '{"points":5}'
+expect 403 "a contributor cannot accept points"
+req bob POST "$S/tickets/$TC/accept" '{"points":4}'
+expect 400 "only a card from the deck can be accepted"
+req bob POST "$S/tickets/$TC/accept" '{"points":5}'
+expect 200 "Bob accepts 5" '"accepted_count":1'
+case "$BODY" in *'"accepted_points":5'*) ok "the session total is 5 points" ;; *) fail "session total: $BODY" ;; esac
+req bob GET "/tickets/$TC"
+expect 200 "$TC now carries the points" '"points":5'
+req bob GET "/tickets/$TC/history"
+expect 200 "the ticket's history records the change" '"field":"points"'
+
+step "M3: skip a ticket and come back to it"
+req bob POST "$S/tickets/$TA/open"
+expect 200 "Bob opens $TA"
+req bob POST "$S/tickets/$TA/skip"
+expect 200 "Bob skips $TA; it keeps no points" '"skipped_count":1'
+req bob POST "$S/tickets/$TA/open"
+expect 200 "Bob opens it again later; it starts a fresh round" '"round":2'
 
 step "Clean up"
 req bob POST "$S/close"

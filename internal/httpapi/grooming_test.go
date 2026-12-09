@@ -3,6 +3,7 @@ package httpapi
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/g8rswimmer/go-gsd/internal/domain"
@@ -229,4 +230,72 @@ func TestGroomingVotingPrivacyAndStats(t *testing.T) {
 	// Closed sessions take no more votes.
 	admin.must(http.StatusOK, "POST", base+"/close", nil)
 	bob.must(http.StatusBadRequest, "PUT", base+"/tickets/"+b+"/vote", map[string]any{"points": 2})
+}
+
+func TestGroomingAcceptWritesPointsToTheTicket(t *testing.T) {
+	e := newEnv(t)
+	admin := e.login("admin@example.com", domain.RoleAdmin)
+	admin.createProject("ACC")
+	a := admin.createTicket("ACC", map[string]any{"type": "story", "title": "A", "points": 2})
+	b := admin.createTicket("ACC", map[string]any{"type": "story", "title": "B"})
+	ann := e.login("ann@example.com", domain.RoleMember)
+	admin.setRole("ACC", ann.User.ID, domain.ProjectContributor)
+
+	g := admin.newGrooming("ACC", "Accept")
+	base := fmt.Sprintf("/api/v1/grooming-sessions/%d", g.ID)
+	admin.must(http.StatusOK, "POST", base+"/tickets", map[string]any{"keys": []string{a.Key, b.Key}})
+	admin.must(http.StatusOK, "POST", base+"/start", nil)
+
+	pts := func(key string) *int {
+		return parse[domain.Ticket](t, admin.must(http.StatusOK, "GET", "/api/v1/tickets/"+key, nil)).Points
+	}
+	admin.must(http.StatusOK, "POST", base+"/tickets/"+a.Key+"/open", nil)
+	ann.must(http.StatusOK, "PUT", base+"/tickets/"+a.Key+"/vote", map[string]any{"points": 5})
+	admin.must(http.StatusOK, "PUT", base+"/tickets/"+a.Key+"/vote", map[string]any{"points": 5})
+
+	// Accepting needs the reveal first, and a card from the deck, from a maintainer.
+	admin.must(http.StatusBadRequest, "POST", base+"/tickets/"+a.Key+"/accept", map[string]any{"points": 5})
+	admin.must(http.StatusOK, "POST", base+"/tickets/"+a.Key+"/reveal", nil)
+	ann.must(http.StatusForbidden, "POST", base+"/tickets/"+a.Key+"/accept", map[string]any{"points": 5})
+	admin.must(http.StatusBadRequest, "POST", base+"/tickets/"+a.Key+"/accept", map[string]any{"points": 4})
+	admin.must(http.StatusBadRequest, "POST", base+"/tickets/"+a.Key+"/accept", map[string]any{})
+	if p := pts(a.Key); p == nil || *p != 2 {
+		t.Fatalf("points changed before accepting: %v", p)
+	}
+
+	d := parse[domain.GroomingDetail](t, admin.must(http.StatusOK, "POST", base+"/tickets/"+a.Key+"/accept", map[string]any{"points": 5}))
+	if p := pts(a.Key); p == nil || *p != 5 {
+		t.Fatalf("ticket points = %v, want 5", p)
+	}
+	if d.Tickets[0].State != domain.QueueAccepted || *d.Tickets[0].FinalPoints != 5 || *d.Tickets[0].Points != 5 ||
+		d.AcceptedCount != 1 || d.AcceptedPoints != 5 || d.Current != nil {
+		t.Fatalf("after accept = %+v", d)
+	}
+	// It is an ordinary points edit in the ticket's history.
+	hist := string(admin.must(http.StatusOK, "GET", "/api/v1/tickets/"+a.Key+"/history", nil))
+	if !strings.Contains(hist, `"points"`) || !strings.Contains(hist, "field_changed") {
+		t.Fatalf("history lacks the points change: %s", hist)
+	}
+	admin.must(http.StatusBadRequest, "POST", base+"/tickets/"+a.Key+"/accept", map[string]any{"points": 8})
+	admin.must(http.StatusBadRequest, "POST", base+"/tickets/"+a.Key+"/skip", nil)
+
+	// Skipping leaves the ticket alone; it can be opened again for a fresh round.
+	admin.must(http.StatusOK, "POST", base+"/tickets/"+b.Key+"/open", nil)
+	d = parse[domain.GroomingDetail](t, admin.must(http.StatusOK, "POST", base+"/tickets/"+b.Key+"/skip", nil))
+	if d.Tickets[1].State != domain.QueueSkipped || d.SkippedCount != 1 || d.Current != nil || pts(b.Key) != nil {
+		t.Fatalf("after skip = %+v", d)
+	}
+	d = parse[domain.GroomingDetail](t, admin.must(http.StatusOK, "POST", base+"/tickets/"+b.Key+"/open", nil))
+	if d.Current == nil || d.Current.Round != 2 || d.SkippedCount != 0 {
+		t.Fatalf("reopened = %+v", d.Current)
+	}
+
+	// Re-estimating an accepted ticket starts a new round and replaces the points.
+	admin.must(http.StatusOK, "POST", base+"/tickets/"+a.Key+"/open", nil)
+	admin.must(http.StatusOK, "PUT", base+"/tickets/"+a.Key+"/vote", map[string]any{"points": 13})
+	admin.must(http.StatusOK, "POST", base+"/tickets/"+a.Key+"/reveal", nil)
+	admin.must(http.StatusOK, "POST", base+"/tickets/"+a.Key+"/accept", map[string]any{"points": 13})
+	if p := pts(a.Key); *p != 13 {
+		t.Fatalf("re-estimated points = %d", *p)
+	}
 }

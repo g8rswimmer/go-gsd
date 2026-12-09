@@ -519,7 +519,20 @@ type TicketPatch struct {
 // ErrPrecondition is returned and nothing changes.
 func (s *Store) UpdateTicket(ctx context.Context, orgID, projectID, number, actorID int64, patch TicketPatch, ifUnmodifiedSince *time.Time) (domain.Ticket, error) {
 	var out domain.Ticket
-	err := s.inTx(ctx, func(tx txn) error {
+	err := s.inTx(ctx, func(tx txn) (err error) {
+		out, err = updateTicketTx(ctx, tx, orgID, projectID, number, actorID, patch, ifUnmodifiedSince)
+		return err
+	})
+	if err != nil {
+		return domain.Ticket{}, err
+	}
+	return out, nil
+}
+
+// updateTicketTx is UpdateTicket inside a transaction the caller owns.
+func updateTicketTx(ctx context.Context, tx txn, orgID, projectID, number, actorID int64, patch TicketPatch, ifUnmodifiedSince *time.Time) (domain.Ticket, error) {
+	var out domain.Ticket
+	err := func() error {
 		cur, err := scanTicket(tx.QueryRow(ctx,
 			ticketSelect+` WHERE t.project_id = $1 AND t.number = $2 FOR UPDATE OF t`, projectID, number))
 		if err != nil {
@@ -717,11 +730,8 @@ func (s *Store) UpdateTicket(ctx context.Context, orgID, projectID, number, acto
 
 		out, err = scanTicket(tx.QueryRow(ctx, ticketSelect+` WHERE t.id = $1`, cur.ID))
 		return err
-	})
-	if err != nil {
-		return domain.Ticket{}, err
-	}
-	return out, nil
+	}()
+	return out, err
 }
 
 type fieldEvent struct{ field, old, new string }
