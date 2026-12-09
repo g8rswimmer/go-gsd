@@ -45,12 +45,12 @@ The script prints each step as it checks it. By hand, sign in with `curl -c jar 
 
 | Check | Requirement | Pass |
 |-------|-------------|------|
-| A change by anyone reaches every open stream for that session | FR-63 | |
-| The stream carries no votes; hiding cards until the reveal is still decided by the session endpoint | FR-63 | |
-| Joining and leaving are announced, and `viewers` lists who is connected | FR-63 | |
-| A stream outlives the server's 60 second write timeout (keepalive every 15 seconds) and ends cleanly on shutdown | operations | |
-| One person can hold at most 10 streams; streams do not count in the latency metrics | operations | |
-| The stream route is in the access audit (signed-in people only) and in `api/openapi.yaml` | definition of done | |
+| A change by anyone reaches every open stream for that session | FR-63 | Y |
+| The stream carries no votes; hiding cards until the reveal is still decided by the session endpoint | FR-63 | Y |
+| Joining and leaving are announced, and `viewers` lists who is connected | FR-63 | Y |
+| A stream outlives the server's 60 second write timeout (keepalive every 15 seconds) and ends cleanly on shutdown | operations | Y |
+| One person can hold at most 10 streams; streams do not count in the latency metrics | operations | Y |
+| The stream route is in the access audit (signed-in people only) and in `api/openapi.yaml` | definition of done | Y |
 
 The Pass column is filled in when someone other than the author runs the demo.
 
