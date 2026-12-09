@@ -1,4 +1,4 @@
-.PHONY: build test test-integration lint vet web run db-up db-down demo demo-seed demo-smoke demo-load demo-bench a11y demo-replay demo-receiver demo-down ci
+.PHONY: build test test-integration lint vet web run db-up db-down demo demo-seed demo-smoke demo-grooming demo-load demo-bench a11y demo-replay demo-receiver demo-down ci
 
 VERSION ?= dev
 DEMO_COMPOSE := docker compose -f deploy/demo/compose.yml
@@ -43,6 +43,9 @@ demo-seed:
 
 demo-smoke:
 	./scripts/demo-smoke.sh
+
+demo-grooming:
+	./scripts/demo-grooming.sh
 
 # Performance check (docs/operator-guide.md, "Performance"): a LOAD project of 50,000 tickets
 # with a year of history, then 30 simulated people against it. Fails if a board
