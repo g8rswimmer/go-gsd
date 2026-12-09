@@ -129,8 +129,6 @@ func TestGroomingPermissions(t *testing.T) {
 	maint.must(http.StatusOK, "POST", base+"/close", nil)
 }
 
-func intp(n int) *int { return &n }
-
 func TestGroomingVotingPrivacyAndStats(t *testing.T) {
 	e := newEnv(t)
 	admin := e.login("admin@example.com", domain.RoleAdmin)
