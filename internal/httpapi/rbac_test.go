@@ -75,28 +75,36 @@ var accessRules = map[string]rule{
 	"POST /projects/{key}/intake-tokens":              {level: lvProjectAdm},
 	"DELETE /intake-tokens/{tokenID}":                 {level: lvProjectAdm},
 
-	"POST /projects/{key}/workflow/statuses":              {level: lvMaintainer},
-	"PATCH /projects/{key}/workflow/statuses/{statusID}":  {level: lvMaintainer},
-	"DELETE /projects/{key}/workflow/statuses/{statusID}": {level: lvMaintainer},
-	"PUT /projects/{key}/workflow/order":                  {level: lvMaintainer},
-	"PUT /projects/{key}/workflow/transitions":            {level: lvMaintainer},
-	"POST /projects/{key}/boards":                         {level: lvMaintainer},
-	"PATCH /boards/{boardID}":                             {level: lvMaintainer},
-	"DELETE /boards/{boardID}":                            {level: lvMaintainer},
-	"PUT /boards/{boardID}/columns":                       {level: lvMaintainer},
-	"PUT /boards/{boardID}/cycle-time-statuses":           {level: lvMaintainer},
-	"POST /projects/{key}/sprints":                        {level: lvMaintainer},
-	"PATCH /sprints/{sprintID}":                           {level: lvMaintainer},
-	"DELETE /sprints/{sprintID}":                          {level: lvMaintainer},
-	"POST /sprints/{sprintID}/start":                      {level: lvMaintainer},
-	"POST /sprints/{sprintID}/complete":                   {level: lvMaintainer},
-	"POST /projects/{key}/components":                     {level: lvMaintainer},
-	"PATCH /components/{componentID}":                     {level: lvMaintainer},
-	"DELETE /components/{componentID}":                    {level: lvMaintainer},
-	"PUT /projects/{key}/templates/{type}":                {level: lvMaintainer},
-	"DELETE /projects/{key}/templates/{type}":             {level: lvMaintainer},
-	"PUT /projects/{key}/integrations/github":             {level: lvMaintainer},
-	"DELETE /projects/{key}/integrations/github":          {level: lvMaintainer},
+	"POST /projects/{key}/workflow/statuses":                       {level: lvMaintainer},
+	"PATCH /projects/{key}/workflow/statuses/{statusID}":           {level: lvMaintainer},
+	"DELETE /projects/{key}/workflow/statuses/{statusID}":          {level: lvMaintainer},
+	"PUT /projects/{key}/workflow/order":                           {level: lvMaintainer},
+	"PUT /projects/{key}/workflow/transitions":                     {level: lvMaintainer},
+	"POST /projects/{key}/boards":                                  {level: lvMaintainer},
+	"PATCH /boards/{boardID}":                                      {level: lvMaintainer},
+	"DELETE /boards/{boardID}":                                     {level: lvMaintainer},
+	"PUT /boards/{boardID}/columns":                                {level: lvMaintainer},
+	"PUT /boards/{boardID}/cycle-time-statuses":                    {level: lvMaintainer},
+	"POST /projects/{key}/sprints":                                 {level: lvMaintainer},
+	"POST /projects/{key}/grooming-sessions":                       {level: lvMaintainer},
+	"PATCH /grooming-sessions/{sessionID}":                         {level: lvMaintainer},
+	"DELETE /grooming-sessions/{sessionID}":                        {level: lvMaintainer},
+	"POST /grooming-sessions/{sessionID}/start":                    {level: lvMaintainer},
+	"POST /grooming-sessions/{sessionID}/close":                    {level: lvMaintainer},
+	"POST /grooming-sessions/{sessionID}/tickets":                  {level: lvMaintainer},
+	"DELETE /grooming-sessions/{sessionID}/tickets/{ticketKey}":    {level: lvMaintainer},
+	"POST /grooming-sessions/{sessionID}/tickets/{ticketKey}/move": {level: lvMaintainer},
+	"PATCH /sprints/{sprintID}":                                    {level: lvMaintainer},
+	"DELETE /sprints/{sprintID}":                                   {level: lvMaintainer},
+	"POST /sprints/{sprintID}/start":                               {level: lvMaintainer},
+	"POST /sprints/{sprintID}/complete":                            {level: lvMaintainer},
+	"POST /projects/{key}/components":                              {level: lvMaintainer},
+	"PATCH /components/{componentID}":                              {level: lvMaintainer},
+	"DELETE /components/{componentID}":                             {level: lvMaintainer},
+	"PUT /projects/{key}/templates/{type}":                         {level: lvMaintainer},
+	"DELETE /projects/{key}/templates/{type}":                      {level: lvMaintainer},
+	"PUT /projects/{key}/integrations/github":                      {level: lvMaintainer},
+	"DELETE /projects/{key}/integrations/github":                   {level: lvMaintainer},
 
 	"POST /projects/{key}/tickets":                   {level: lvContributor},
 	"PATCH /tickets/{ticketKey}":                     {level: lvContributor},
@@ -174,6 +182,8 @@ func (e *env) rbacFixture(t *testing.T, admin *client, n int, people map[string]
 	}
 	boards := parse[items[domain.Board]](t, admin.must(http.StatusOK, "GET", base+"/boards", nil)).Items
 	sprint := parse[domain.Sprint](t, admin.must(http.StatusCreated, "POST", base+"/sprints", map[string]any{"name": "S"}))
+	groom := admin.newGrooming(key, "G")
+	admin.must(http.StatusOK, "POST", fmt.Sprintf("/api/v1/grooming-sessions/%d/tickets", groom.ID), map[string]any{"keys": []string{tk.Key}})
 	comp := parse[domain.Component](t, admin.must(http.StatusCreated, "POST", base+"/components", map[string]any{"name": "C"}))
 	team := parse[domain.Team](t, admin.must(http.StatusCreated, "POST", "/api/v1/teams", map[string]any{"name": fmt.Sprintf("T%d", n)}))
 	hook := parse[domain.WebhookEndpoint](t, admin.must(http.StatusCreated, "POST", base+"/webhooks", map[string]any{"url": "https://example.com/h"}))
@@ -195,7 +205,7 @@ func (e *env) rbacFixture(t *testing.T, admin *client, n int, people map[string]
 		"boardID": fmt.Sprint(boards[0].ID), "sprintID": fmt.Sprint(sprint.ID), "statusID": fmt.Sprint(statusID),
 		"componentID": fmt.Sprint(comp.ID), "filterID": fmt.Sprint(filters[0].ID), "tokenID": fmt.Sprint(tok.ID),
 		"webhookID": fmt.Sprint(hook.ID), "deliveryID": fmt.Sprint(deliveries[0].ID), "notificationID": "1",
-		"itemID": fmt.Sprint(item.ID), "type": "bug",
+		"itemID": fmt.Sprint(item.ID), "type": "bug", "sessionID": fmt.Sprint(groom.ID),
 	}}
 }
 

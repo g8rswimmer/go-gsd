@@ -19,6 +19,9 @@ const (
 	// PermConfigure: configure the project's workflow, boards, components, and
 	// ticket templates (FR-65: maintainers and up).
 	PermConfigure
+	// PermGroomManage: create and run grooming sessions - manage the queue,
+	// reveal, and accept points (maintainers and up). Voting needs PermTicketWrite.
+	PermGroomManage
 )
 
 // minRole is the lowest project role granting each permission.
@@ -28,6 +31,7 @@ var minRole = map[Permission]domain.ProjectRole{
 	PermProjectManage: domain.ProjectAdmin,
 	PermConfigure:     domain.ProjectMaintainer,
 	PermSprintManage:  domain.ProjectMaintainer,
+	PermGroomManage:   domain.ProjectMaintainer,
 }
 
 var roleRank = map[domain.ProjectRole]int{

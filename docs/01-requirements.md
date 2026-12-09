@@ -95,7 +95,7 @@ Priority: **P0** = MVP must, **P1** = MVP should, **P2** = post-MVP.
 - FR-60 (P1) Saved **form-based** filters (status, assignee, type, label, epic, component, due). A JQL-like query language is post-MVP (P2).
 - FR-61 (P1) Separate Kanban backlog view so unplanned items do not clutter the board.
 - FR-62 (P2) Versions/releases with Release Burndown and Version Report. Confirmed post-MVP.
-- FR-63 (P2) Planning poker for story-point estimation, with **real-time** voting in a session (WebSocket). Post-MVP; the server will need a pub/sub channel for live sessions.
+- FR-63 (P1) Planning poker for story-point estimation: grooming sessions with a ticket queue, preview, multi-user voting (`?`, 1, 2, 3, 5, 8, 13), reveal with stats, and write-back of the agreed points. Real-time via SSE. Planned in [06-grooming-plan.md](06-grooming-plan.md) (Phase 7).
 - FR-64 (P0) **Sprint scope-change indicator.** Adding or removing a ticket (or changing its points) after a sprint starts is allowed, recorded as a `scope_changed` event, and flagged with an indicator on the ticket, the sprint board, and the sprint header (count and points added/removed). FR-57 reports on it.
 
 ### 4.7b Meta-inspired additions (see [05-research.md](05-research.md))
