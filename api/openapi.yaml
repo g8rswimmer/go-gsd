@@ -1257,6 +1257,76 @@ paths:
         "400": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+  /grooming-sessions/{sessionID}/tickets/{ticketKey}/open:
+    post:
+      summary: Make a queued ticket the one being voted on (maintainer); the ticket that was open goes back to the queue with its votes kept; an accepted or skipped ticket starts a new round
+      parameters:
+        - { $ref: "#/components/parameters/SessionID" }
+        - { $ref: "#/components/parameters/TicketKey" }
+      responses:
+        "200":
+          description: The session with its queue and the open round, as the caller may see it (cards stay hidden until the reveal, except the caller's own)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GroomingDetail" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /grooming-sessions/{sessionID}/tickets/{ticketKey}/vote:
+    put:
+      summary: Cast or change your card for the open ticket (contributor)
+      parameters:
+        - { $ref: "#/components/parameters/SessionID" }
+        - { $ref: "#/components/parameters/TicketKey" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Send exactly one of points or unsure
+              properties:
+                points: { type: integer, enum: [1, 2, 3, 5, 8, 13] }
+                unsure: { type: boolean, description: "The ? card" }
+      responses:
+        "200":
+          description: The session with its queue and the open round, as the caller may see it (cards stay hidden until the reveal, except the caller's own)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GroomingDetail" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /grooming-sessions/{sessionID}/tickets/{ticketKey}/reveal:
+    post:
+      summary: Show everyone's cards and the statistics (maintainer); at least one vote is needed
+      parameters:
+        - { $ref: "#/components/parameters/SessionID" }
+        - { $ref: "#/components/parameters/TicketKey" }
+      responses:
+        "200":
+          description: The session with its queue and the open round, as the caller may see it (cards stay hidden until the reveal, except the caller's own)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GroomingDetail" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /grooming-sessions/{sessionID}/tickets/{ticketKey}/revote:
+    post:
+      summary: Start a new round on a revealed ticket (maintainer); earlier rounds are kept
+      parameters:
+        - { $ref: "#/components/parameters/SessionID" }
+        - { $ref: "#/components/parameters/TicketKey" }
+      responses:
+        "200":
+          description: The session with its queue and the open round, as the caller may see it (cards stay hidden until the reveal, except the caller's own)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GroomingDetail" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
   /projects/{key}/epics:
     get:
       summary: Each epic with the progress of its children and their sub-tasks
@@ -2344,11 +2414,43 @@ components:
         position: { type: integer }
         round: { type: integer }
         final_points: { type: integer, nullable: true }
+    GroomingVote:
+      type: object
+      properties:
+        user: { $ref: "#/components/schemas/UserRef" }
+        value: { type: integer, description: "The card; absent while hidden or for the ? card" }
+        unsure: { type: boolean, description: "A ? card, shown only to its owner until the reveal" }
+    VoteStats:
+      type: object
+      description: Statistics over the numeric cards; "?" cards are only counted
+      properties:
+        count: { type: integer }
+        unsure: { type: integer }
+        average: { type: number, nullable: true }
+        median: { type: number, nullable: true }
+        low: { type: integer, nullable: true }
+        high: { type: integer, nullable: true }
+        spread: { type: integer, nullable: true }
+        consensus: { type: boolean }
+        suggested: { type: integer, nullable: true, description: The consensus card, else the average rounded to the nearest card }
+        distribution: { type: object, additionalProperties: { type: integer } }
+    GroomingRound:
+      type: object
+      properties:
+        ticket_key: { type: string }
+        round: { type: integer }
+        state: { type: string, enum: [voting, revealed] }
+        votes: { type: array, items: { $ref: "#/components/schemas/GroomingVote" } }
+        my_vote: { nullable: true, allOf: [{ $ref: "#/components/schemas/GroomingVote" }] }
+        stats: { nullable: true, allOf: [{ $ref: "#/components/schemas/VoteStats" }] }
     GroomingDetail:
       allOf:
         - { $ref: "#/components/schemas/GroomingSession" }
         - type: object
           properties:
+            current:
+              nullable: true
+              allOf: [{ $ref: "#/components/schemas/GroomingRound" }]
             tickets:
               type: array
               items: { $ref: "#/components/schemas/GroomingTicket" }

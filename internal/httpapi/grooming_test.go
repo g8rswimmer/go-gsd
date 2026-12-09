@@ -128,3 +128,107 @@ func TestGroomingPermissions(t *testing.T) {
 	e.login("outsider@example.com", domain.RoleMember).must(http.StatusForbidden, "POST", base+"/close", nil)
 	maint.must(http.StatusOK, "POST", base+"/close", nil)
 }
+
+func intp(n int) *int { return &n }
+
+func TestGroomingVotingPrivacyAndStats(t *testing.T) {
+	e := newEnv(t)
+	admin := e.login("admin@example.com", domain.RoleAdmin)
+	admin.createProject("VOT")
+	a := admin.createTicket("VOT", map[string]any{"type": "story", "title": "A"}).Key
+	b := admin.createTicket("VOT", map[string]any{"type": "story", "title": "B"}).Key
+	ann := e.login("ann@example.com", domain.RoleMember)
+	bob := e.login("bob@example.com", domain.RoleMember)
+	cy := e.login("cy@example.com", domain.RoleMember)
+	watcher := e.login("watcher@example.com", domain.RoleMember)
+	admin.setRole("VOT", ann.User.ID, domain.ProjectContributor)
+	admin.setRole("VOT", bob.User.ID, domain.ProjectContributor)
+	admin.setRole("VOT", cy.User.ID, domain.ProjectContributor)
+
+	g := admin.newGrooming("VOT", "Vote")
+	base := fmt.Sprintf("/api/v1/grooming-sessions/%d", g.ID)
+	admin.must(http.StatusOK, "POST", base+"/tickets", map[string]any{"keys": []string{a, b}})
+
+	// Nothing opens until the session starts.
+	admin.must(http.StatusBadRequest, "POST", base+"/tickets/"+a+"/open", nil)
+	admin.must(http.StatusOK, "POST", base+"/start", nil)
+	vote := func(c *client, want int, body map[string]any) {
+		c.must(want, "PUT", base+"/tickets/"+a+"/vote", body)
+	}
+	vote(ann, http.StatusBadRequest, map[string]any{"points": 5}) // not open yet
+	admin.must(http.StatusOK, "POST", base+"/tickets/"+a+"/open", nil)
+	admin.must(http.StatusBadRequest, "POST", base+"/tickets/"+a+"/reveal", nil) // nobody voted
+
+	vote(ann, http.StatusOK, map[string]any{"points": 3})
+	vote(bob, http.StatusOK, map[string]any{"points": 8})
+	vote(cy, http.StatusOK, map[string]any{"unsure": true})
+	vote(ann, http.StatusOK, map[string]any{"points": 5}) // changed her mind
+	vote(ann, http.StatusBadRequest, map[string]any{"points": 4})
+	vote(ann, http.StatusBadRequest, map[string]any{})
+	vote(ann, http.StatusBadRequest, map[string]any{"points": 5, "unsure": true})
+	vote(watcher, http.StatusForbidden, map[string]any{"points": 5})
+
+	// Before the reveal nobody sees anyone else's card, in any response or role.
+	for name, c := range map[string]*client{"ann": ann, "bob": bob, "admin": admin, "watcher": watcher} {
+		raw := c.must(http.StatusOK, "GET", base, nil)
+		d := parse[domain.GroomingDetail](t, raw)
+		if d.Current == nil || d.Current.State != domain.QueueVoting || len(d.Current.Votes) != 3 || d.Current.Stats != nil {
+			t.Fatalf("%s sees %+v", name, d.Current)
+		}
+		for _, v := range d.Current.Votes {
+			if (name == "ann" && v.User.ID == ann.User.ID) || (name == "bob" && v.User.ID == bob.User.ID) {
+				if v.Value == nil {
+					t.Fatalf("%s cannot see own card", name)
+				}
+			} else if v.Value != nil || v.Unsure {
+				t.Fatalf("%s sees %s's card before the reveal: %+v", name, v.User.Name, v)
+			}
+		}
+		if (name == "ann" || name == "bob") != (d.Current.MyVote != nil) {
+			t.Fatalf("%s my_vote = %+v", name, d.Current.MyVote)
+		}
+	}
+	if d := parse[domain.GroomingDetail](t, ann.must(http.StatusOK, "GET", base, nil)); *d.Current.MyVote.Value != 5 {
+		t.Fatalf("ann's changed card = %+v", d.Current.MyVote)
+	}
+
+	// Only maintainers reveal.
+	ann.must(http.StatusForbidden, "POST", base+"/tickets/"+a+"/reveal", nil)
+	d := parse[domain.GroomingDetail](t, admin.must(http.StatusOK, "POST", base+"/tickets/"+a+"/reveal", nil))
+	st := d.Current.Stats
+	if d.Current.State != domain.QueueRevealed || st == nil || st.Count != 2 || st.Unsure != 1 || *st.Low != 5 || *st.High != 8 ||
+		*st.Average != 6.5 || *st.Suggested != 8 || st.Consensus {
+		t.Fatalf("revealed = %+v stats %+v", d.Current, st)
+	}
+	for _, v := range d.Current.Votes {
+		if v.Value == nil && !v.Unsure {
+			t.Fatalf("revealed vote hides its card: %+v", v)
+		}
+	}
+	vote(ann, http.StatusBadRequest, map[string]any{"points": 3}) // revealed rounds are closed to votes
+
+	// Re-vote begins round 2 with a clean slate; round 1's votes stay in the database.
+	d = parse[domain.GroomingDetail](t, admin.must(http.StatusOK, "POST", base+"/tickets/"+a+"/revote", nil))
+	if d.Current.Round != 2 || d.Current.State != domain.QueueVoting || len(d.Current.Votes) != 0 || d.Current.Stats != nil {
+		t.Fatalf("round 2 = %+v", d.Current)
+	}
+	admin.must(http.StatusBadRequest, "POST", base+"/tickets/"+a+"/revote", nil)
+	vote(ann, http.StatusOK, map[string]any{"points": 5})
+	vote(bob, http.StatusOK, map[string]any{"points": 5})
+	d = parse[domain.GroomingDetail](t, admin.must(http.StatusOK, "POST", base+"/tickets/"+a+"/reveal", nil))
+	if st := d.Current.Stats; !st.Consensus || *st.Suggested != 5 {
+		t.Fatalf("round 2 stats = %+v", st)
+	}
+
+	// Opening another ticket puts this one back in the queue.
+	d = parse[domain.GroomingDetail](t, admin.must(http.StatusOK, "POST", base+"/tickets/"+b+"/open", nil))
+	if d.Current.TicketKey != b || d.Tickets[0].State != domain.QueuePending || d.Tickets[1].State != domain.QueueVoting {
+		t.Fatalf("after switching = %+v", d)
+	}
+	admin.must(http.StatusNotFound, "POST", base+"/tickets/VOT-99/open", nil)
+	admin.must(http.StatusBadRequest, "POST", base+"/tickets/OTH-1/open", nil)
+
+	// Closed sessions take no more votes.
+	admin.must(http.StatusOK, "POST", base+"/close", nil)
+	bob.must(http.StatusBadRequest, "PUT", base+"/tickets/"+b+"/vote", map[string]any{"points": 2})
+}

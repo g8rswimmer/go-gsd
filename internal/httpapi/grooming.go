@@ -76,7 +76,7 @@ func (s *Server) getGroomingSession(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	d, err := s.Store.GroomingDetail(r.Context(), s.OrgID, g.ID)
+	d, err := s.Store.GroomingDetail(r.Context(), s.OrgID, g.ID, userFrom(r.Context()).ID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -186,7 +186,7 @@ func (s *Server) addGroomingTickets(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	d, err := s.Store.GroomingDetail(r.Context(), s.OrgID, g.ID)
+	d, err := s.Store.GroomingDetail(r.Context(), s.OrgID, g.ID, userFrom(r.Context()).ID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -229,7 +229,82 @@ func (s *Server) moveGroomingTicket(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	d, err := s.Store.GroomingDetail(r.Context(), s.OrgID, g.ID)
+	d, err := s.Store.GroomingDetail(r.Context(), s.OrgID, g.ID, userFrom(r.Context()).ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
+}
+
+// groomingRound loads the session and ticket number for a voting action, after
+// checking the caller holds perm.
+func (s *Server) groomingRound(w http.ResponseWriter, r *http.Request, perm auth.Permission) (domain.GroomingSession, domain.Project, int64, bool) {
+	g, p, ok := s.loadGrooming(w, r)
+	if !ok || !s.authorize(w, r, p, perm) {
+		return g, p, 0, false
+	}
+	n, ok := groomingTicketNumber(w, p, chi.URLParam(r, "ticketKey"))
+	return g, p, n, ok
+}
+
+func (s *Server) groomingAction(w http.ResponseWriter, r *http.Request, do func(g domain.GroomingSession, p domain.Project, n int64) error) {
+	g, p, n, ok := s.groomingRound(w, r, auth.PermGroomManage)
+	if !ok {
+		return
+	}
+	if err := do(g, p, n); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	d, err := s.Store.GroomingDetail(r.Context(), s.OrgID, g.ID, userFrom(r.Context()).ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
+}
+
+func (s *Server) openGroomingTicket(w http.ResponseWriter, r *http.Request) {
+	s.groomingAction(w, r, func(g domain.GroomingSession, p domain.Project, n int64) error {
+		return s.Store.OpenGroomingTicket(r.Context(), s.OrgID, g.ID, p.ID, n)
+	})
+}
+
+func (s *Server) revealGrooming(w http.ResponseWriter, r *http.Request) {
+	s.groomingAction(w, r, func(g domain.GroomingSession, p domain.Project, n int64) error {
+		return s.Store.RevealGrooming(r.Context(), s.OrgID, g.ID, p.ID, n)
+	})
+}
+
+func (s *Server) revoteGrooming(w http.ResponseWriter, r *http.Request) {
+	s.groomingAction(w, r, func(g domain.GroomingSession, p domain.Project, n int64) error {
+		return s.Store.RevoteGrooming(r.Context(), s.OrgID, g.ID, p.ID, n)
+	})
+}
+
+// voteGrooming records the caller's card: {"points": 5} or {"unsure": true}.
+func (s *Server) voteGrooming(w http.ResponseWriter, r *http.Request) {
+	g, p, n, ok := s.groomingRound(w, r, auth.PermTicketWrite)
+	if !ok {
+		return
+	}
+	var req struct {
+		Points *int `json:"points"`
+		Unsure bool `json:"unsure"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	if req.Unsure == (req.Points != nil) {
+		problem(w, http.StatusBadRequest, "send either points or unsure")
+		return
+	}
+	if err := s.Store.VoteGrooming(r.Context(), s.OrgID, g.ID, p.ID, n, userFrom(r.Context()).ID, req.Points); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	d, err := s.Store.GroomingDetail(r.Context(), s.OrgID, g.ID, userFrom(r.Context()).ID)
 	if err != nil {
 		s.fail(w, r, err)
 		return

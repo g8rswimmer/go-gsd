@@ -58,8 +58,10 @@ func scanGroomingWithProject(r scanner, projectID *int64) (domain.GroomingSessio
 	return g, err
 }
 
-// GroomingDetail returns a session with its ordered ticket queue.
-func (s *Store) GroomingDetail(ctx context.Context, orgID, id int64) (domain.GroomingDetail, error) {
+// GroomingDetail returns a session with its ordered ticket queue and the state
+// of the open round as viewerID may see it: nobody's card but their own is
+// shown until the round is revealed.
+func (s *Store) GroomingDetail(ctx context.Context, orgID, id, viewerID int64) (domain.GroomingDetail, error) {
 	g, _, err := s.GetGroomingSession(ctx, orgID, id)
 	if err != nil {
 		return domain.GroomingDetail{}, err
@@ -84,7 +86,60 @@ func (s *Store) GroomingDetail(ctx context.Context, orgID, id int64) (domain.Gro
 		}
 		d.Tickets = append(d.Tickets, t)
 	}
-	return d, rows.Err()
+	if err := rows.Err(); err != nil {
+		return d, err
+	}
+	rows.Close()
+	d.Current, err = s.currentRound(ctx, id, viewerID)
+	return d, err
+}
+
+func (s *Store) currentRound(ctx context.Context, id, viewerID int64) (*domain.GroomingRound, error) {
+	var (
+		xid int64
+		r   domain.GroomingRound
+	)
+	err := s.pool.QueryRow(ctx, `
+		SELECT x.id, p.key || '-' || t.number, x.round, x.state
+		FROM grooming_session_tickets x
+		JOIN tickets t ON t.id = x.ticket_id JOIN projects p ON p.id = t.project_id
+		WHERE x.session_id = $1 AND x.state IN ('voting', 'revealed')`, id).Scan(&xid, &r.TicketKey, &r.Round, &r.State)
+	if err := notFound(err); err == ErrNotFound {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT u.id, u.name, v.value FROM grooming_votes v JOIN users u ON u.id = v.user_id
+		WHERE v.session_ticket_id = $1 AND v.round = $2 ORDER BY v.voted_at, u.id`, xid, r.Round)
+	if err != nil {
+		return nil, fmt.Errorf("grooming votes: %w", err)
+	}
+	defer rows.Close()
+	r.Votes = []domain.GroomingVote{}
+	var cards []*int
+	for rows.Next() {
+		var v domain.GroomingVote
+		var value *int
+		if err := rows.Scan(&v.User.ID, &v.User.Name, &value); err != nil {
+			return nil, fmt.Errorf("scan grooming vote: %w", err)
+		}
+		cards = append(cards, value)
+		mine := v.User.ID == viewerID
+		if mine || r.State == domain.QueueRevealed {
+			v.Value, v.Unsure = value, value == nil
+		}
+		if mine {
+			own := v
+			r.MyVote = &own
+		}
+		r.Votes = append(r.Votes, v)
+	}
+	if r.State == domain.QueueRevealed {
+		st := domain.Stats(cards)
+		r.Stats = &st
+	}
+	return &r, rows.Err()
 }
 
 // CreateGroomingSession starts a planned session facilitated by the creator.
@@ -322,4 +377,136 @@ func (s *Store) CloseGroomingSession(ctx context.Context, orgID, id int64) (doma
 	}
 	g, _, err := s.GetGroomingSession(ctx, orgID, id)
 	return g, err
+}
+
+// queueRow locks nothing; it reads a queued ticket's row inside tx.
+func queueRow(ctx context.Context, tx txn, id, projectID, number int64) (xid int64, state string, round int, err error) {
+	err = tx.QueryRow(ctx, `
+		SELECT x.id, x.state, x.round FROM grooming_session_tickets x JOIN tickets t ON t.id = x.ticket_id
+		WHERE x.session_id = $1 AND t.project_id = $2 AND t.number = $3 FOR UPDATE OF x`, id, projectID, number).Scan(&xid, &state, &round)
+	return xid, state, round, notFound(err)
+}
+
+// lockActiveGrooming locks a session that must be running.
+func lockActiveGrooming(ctx context.Context, tx txn, orgID, id int64) error {
+	state, err := lockOpenGrooming(ctx, tx, orgID, id)
+	if err != nil {
+		return err
+	}
+	if state != domain.GroomingActive {
+		return invalidf("the session has not started")
+	}
+	return nil
+}
+
+func bumpGrooming(ctx context.Context, tx txn, id int64) error {
+	_, err := tx.Exec(ctx, `UPDATE grooming_sessions SET version = version + 1 WHERE id = $1`, id)
+	return err
+}
+
+// OpenGroomingTicket makes a queued ticket the one being voted on. A ticket
+// that was open is put back in the queue with its votes kept; an accepted or
+// skipped ticket starts a new round.
+func (s *Store) OpenGroomingTicket(ctx context.Context, orgID, id, projectID, number int64) error {
+	return s.inTx(ctx, func(tx txn) error {
+		if err := lockActiveGrooming(ctx, tx, orgID, id); err != nil {
+			return err
+		}
+		xid, state, _, err := queueRow(ctx, tx, id, projectID, number)
+		if err != nil {
+			return err
+		}
+		if state == domain.QueueVoting || state == domain.QueueRevealed {
+			return nil // already open
+		}
+		if _, err := tx.Exec(ctx, `UPDATE grooming_session_tickets SET state = 'pending'
+			WHERE session_id = $1 AND state IN ('voting', 'revealed')`, id); err != nil {
+			return err
+		}
+		next := 0
+		if state == domain.QueueAccepted || state == domain.QueueSkipped {
+			next = 1
+		}
+		if _, err := tx.Exec(ctx, `UPDATE grooming_session_tickets SET state = 'voting', round = round + $2,
+			final_points = NULL, accepted_by = NULL, accepted_at = NULL WHERE id = $1`, xid, next); err != nil {
+			return err
+		}
+		return bumpGrooming(ctx, tx, id)
+	})
+}
+
+// VoteGrooming records userID's card for the open ticket, replacing an earlier
+// one this round. value nil is "?".
+func (s *Store) VoteGrooming(ctx context.Context, orgID, id, projectID, number, userID int64, value *int) error {
+	if value != nil {
+		if err := domain.ValidateDeckValue(*value); err != nil {
+			return invalidf("%s", err)
+		}
+	}
+	return s.inTx(ctx, func(tx txn) error {
+		if err := lockActiveGrooming(ctx, tx, orgID, id); err != nil {
+			return err
+		}
+		xid, state, round, err := queueRow(ctx, tx, id, projectID, number)
+		if err != nil {
+			return err
+		}
+		if state != domain.QueueVoting {
+			return invalidf("the ticket is not open for voting")
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO grooming_votes (session_ticket_id, round, user_id, value) VALUES ($1, $2, $3, $4)
+			ON CONFLICT (session_ticket_id, round, user_id) DO UPDATE SET value = EXCLUDED.value, voted_at = now()`,
+			xid, round, userID, value); err != nil {
+			return err
+		}
+		return bumpGrooming(ctx, tx, id)
+	})
+}
+
+// RevealGrooming shows the open ticket's votes; at least one is needed.
+func (s *Store) RevealGrooming(ctx context.Context, orgID, id, projectID, number int64) error {
+	return s.inTx(ctx, func(tx txn) error {
+		if err := lockActiveGrooming(ctx, tx, orgID, id); err != nil {
+			return err
+		}
+		xid, state, round, err := queueRow(ctx, tx, id, projectID, number)
+		if err != nil {
+			return err
+		}
+		if state != domain.QueueVoting {
+			return invalidf("the ticket is not open for voting")
+		}
+		var n int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM grooming_votes WHERE session_ticket_id = $1 AND round = $2`, xid, round).Scan(&n); err != nil {
+			return err
+		}
+		if n == 0 {
+			return invalidf("nobody has voted yet")
+		}
+		if _, err := tx.Exec(ctx, `UPDATE grooming_session_tickets SET state = 'revealed' WHERE id = $1`, xid); err != nil {
+			return err
+		}
+		return bumpGrooming(ctx, tx, id)
+	})
+}
+
+// RevoteGrooming starts a fresh round on a revealed ticket; earlier rounds' votes are kept.
+func (s *Store) RevoteGrooming(ctx context.Context, orgID, id, projectID, number int64) error {
+	return s.inTx(ctx, func(tx txn) error {
+		if err := lockActiveGrooming(ctx, tx, orgID, id); err != nil {
+			return err
+		}
+		xid, state, _, err := queueRow(ctx, tx, id, projectID, number)
+		if err != nil {
+			return err
+		}
+		if state != domain.QueueRevealed {
+			return invalidf("only a revealed ticket can be voted on again")
+		}
+		if _, err := tx.Exec(ctx, `UPDATE grooming_session_tickets SET state = 'voting', round = round + 1 WHERE id = $1`, xid); err != nil {
+			return err
+		}
+		return bumpGrooming(ctx, tx, id)
+	})
 }
