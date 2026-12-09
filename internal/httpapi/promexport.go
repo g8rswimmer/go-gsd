@@ -80,6 +80,9 @@ func (m *promMetrics) instrument(next http.Handler) http.Handler {
 				route = p
 			}
 		}
+		if strings.HasSuffix(route, "/events") {
+			return // a live stream lasts as long as its viewer stays; its duration says nothing about latency
+		}
 		status := ww.Status()
 		if status == 0 {
 			status = http.StatusOK

@@ -1,10 +1,13 @@
 package httpapi
 
 import (
+	"bufio"
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/g8rswimmer/go-gsd/internal/domain"
 )
@@ -298,4 +301,167 @@ func TestGroomingAcceptWritesPointsToTheTicket(t *testing.T) {
 	if p := pts(a.Key); *p != 13 {
 		t.Fatalf("re-estimated points = %d", *p)
 	}
+}
+
+// stream is an open live stream: events delivers each "event:" name as it arrives.
+type stream struct {
+	resp   *http.Response
+	events chan string
+	cancel context.CancelFunc
+}
+
+func (c *client) openStream(path string) *stream {
+	c.t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	req, err := http.NewRequestWithContext(ctx, "GET", c.base+path, nil)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		cancel()
+		c.t.Fatal(err)
+	}
+	st := &stream{resp: resp, events: make(chan string, 32), cancel: cancel}
+	c.t.Cleanup(st.close)
+	go func() {
+		defer close(st.events)
+		sc := bufio.NewScanner(resp.Body)
+		for sc.Scan() {
+			if name, ok := strings.CutPrefix(sc.Text(), "event: "); ok {
+				st.events <- name
+			}
+		}
+	}()
+	return st
+}
+
+func (s *stream) close() { s.cancel(); s.resp.Body.Close() }
+
+// next waits for the next event, failing if none arrives in time.
+func (s *stream) next(t *testing.T) string {
+	t.Helper()
+	select {
+	case ev, ok := <-s.events:
+		if !ok {
+			t.Fatal("stream ended")
+		}
+		return ev
+	case <-time.After(5 * time.Second):
+		t.Fatal("no event within 5s")
+	}
+	return ""
+}
+
+// quiet fails if an event arrives within a short while.
+func (s *stream) quiet(t *testing.T) {
+	t.Helper()
+	select {
+	case ev := <-s.events:
+		t.Fatalf("unexpected event %q", ev)
+	case <-time.After(300 * time.Millisecond):
+	}
+}
+
+func viewerNames(d domain.GroomingDetail) string {
+	var ns []string
+	for _, v := range d.Viewers {
+		ns = append(ns, v.Name)
+	}
+	return strings.Join(ns, ",")
+}
+
+func TestGroomingLiveStream(t *testing.T) {
+	e := newEnv(t)
+	admin := e.login("admin@example.com", domain.RoleAdmin)
+	admin.createProject("LIV")
+	a := admin.createTicket("LIV", map[string]any{"type": "story", "title": "A"}).Key
+	ann := e.login("ann@example.com", domain.RoleMember)
+	bob := e.login("bob@example.com", domain.RoleMember)
+	admin.setRole("LIV", ann.User.ID, domain.ProjectContributor)
+	admin.setRole("LIV", bob.User.ID, domain.ProjectContributor)
+
+	g := admin.newGrooming("LIV", "Live")
+	base := fmt.Sprintf("/api/v1/grooming-sessions/%d", g.ID)
+	admin.must(http.StatusOK, "POST", base+"/tickets", map[string]any{"keys": []string{a}})
+	admin.must(http.StatusOK, "POST", base+"/start", nil)
+
+	// Signed-in people only, and only for sessions that exist.
+	if resp, _ := e.anon().do("GET", base+"/events", nil); resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("anonymous stream = %d", resp.StatusCode)
+	}
+	admin.must(http.StatusNotFound, "GET", "/api/v1/grooming-sessions/999999/events", nil)
+
+	// Connecting delivers an immediate "changed" so a reconnecting client resyncs.
+	annStream := ann.openStream(base + "/events")
+	if ct := annStream.resp.Header.Get("Content-Type"); ct != "text/event-stream" {
+		t.Fatalf("content type = %q", ct)
+	}
+	if ev := annStream.next(t); ev != "changed" {
+		t.Fatalf("first event = %q", ev)
+	}
+	annStream.quiet(t)
+
+	// Someone else joining is a change too, and shows in the viewers.
+	bobStream := bob.openStream(base + "/events")
+	if ev := bobStream.next(t); ev != "changed" {
+		t.Fatalf("bob's first event = %q", ev)
+	}
+	if ev := annStream.next(t); ev != "changed" {
+		t.Fatalf("ann was not told bob joined: %q", ev)
+	}
+	if got := viewerNames(admin.grooming(g.ID)); got != "ann,bob" {
+		t.Fatalf("viewers = %q", got)
+	}
+
+	// A change by anyone reaches every viewer; a burst coalesces.
+	admin.must(http.StatusOK, "POST", base+"/tickets/"+a+"/open", nil)
+	for name, s := range map[string]*stream{"ann": annStream, "bob": bobStream} {
+		if ev := s.next(t); ev != "changed" {
+			t.Fatalf("%s got %q after open", name, ev)
+		}
+	}
+	bob.must(http.StatusOK, "PUT", base+"/tickets/"+a+"/vote", map[string]any{"points": 5})
+	if ev := annStream.next(t); ev != "changed" {
+		t.Fatalf("ann got %q after bob voted", ev)
+	}
+
+	// The stream carries no votes; what ann may see still comes from the session endpoint.
+	d := ann.grooming(g.ID)
+	if d.Current == nil || len(d.Current.Votes) != 1 || d.Current.Votes[0].Value != nil {
+		t.Fatalf("ann sees bob's card through the refetch: %+v", d.Current)
+	}
+
+	// Leaving is announced and removes the viewer.
+	bobStream.close()
+	if ev := annStream.next(t); ev != "changed" {
+		t.Fatalf("ann was not told bob left: %q", ev)
+	}
+	if got := viewerNames(admin.grooming(g.ID)); got != "ann" {
+		t.Fatalf("viewers after bob left = %q", got)
+	}
+
+	// Closing and deleting the session tell the viewers, who then see it gone.
+	admin.must(http.StatusOK, "POST", base+"/close", nil)
+	if ev := annStream.next(t); ev != "changed" {
+		t.Fatalf("ann got %q after close", ev)
+	}
+}
+
+func TestGroomingStreamsPerPersonAreCapped(t *testing.T) {
+	e := newEnv(t)
+	admin := e.login("admin@example.com", domain.RoleAdmin)
+	admin.createProject("CAP")
+	g := admin.newGrooming("CAP", "Cap")
+	base := fmt.Sprintf("/api/v1/grooming-sessions/%d/events", g.ID)
+	for i := 0; i < maxStreamsPerUser; i++ {
+		s := admin.openStream(base)
+		if ev := s.next(t); ev != "changed" {
+			t.Fatalf("stream %d first event = %q", i, ev)
+		}
+	}
+	admin.must(http.StatusTooManyRequests, "GET", base, nil)
+	// Another person is unaffected.
+	other := e.login("other@example.com", domain.RoleMember)
+	other.openStream(base).next(t)
 }

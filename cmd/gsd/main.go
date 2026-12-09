@@ -141,6 +141,8 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, st *stor
 		}()
 	}
 
+	// Live streams (SSE) never finish by themselves, so shutdown ends them first.
+	streamsDone := make(chan struct{})
 	srv := &http.Server{
 		Addr: cfg.Addr,
 		Handler: httpapi.New(httpapi.Deps{
@@ -160,6 +162,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, st *stor
 			MetricsToken: cfg.MetricsToken,
 
 			ReportCacheTTL: cfg.ReportCacheTTL,
+			StreamsDone:    streamsDone,
 		}),
 		// Slow clients cannot hold connections open indefinitely. The write timeout
 		// leaves room for the largest reports on a loaded server.
@@ -187,6 +190,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, st *stor
 		return nil
 	case <-ctx.Done():
 		logger.Info("shutting down")
+		close(streamsDone)
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		return srv.Shutdown(shutdownCtx)

@@ -152,6 +152,16 @@ A starting set of alerts:
 
 Logs are JSON on standard error: one `request` line per request with `method`, `path`, `status`, `duration`, and `request_id` (the same id is in the `X-Request-Id` response header, so a user's report can be matched to a line). Errors that are the server's fault are logged with the cause; the user sees only "internal error".
 
+## Live updates (grooming sessions)
+
+Grooming sessions push changes to open pages over Server-Sent Events (`GET /api/v1/grooming-sessions/{id}/events`). Each stream is one long-lived HTTP request, so:
+
+- **Reverse proxy:** do not buffer or time out the stream. The server sends `X-Accel-Buffering: no` (nginx honors it) and a keepalive comment every 15 seconds; keep the proxy's read timeout above that (nginx `proxy_read_timeout` of at least 60s) and do not compress `text/event-stream`.
+- **Write timeout:** the server's 60 second write timeout is lifted for these streams only.
+- **Limits:** one person may hold 10 streams; an 11th gets 429. Streams are left out of `gsd_http_request_duration_seconds`, since their length is the viewer's, but they do count in `gsd_http_requests_in_flight`.
+- **Shutdown:** streams are ended first, so a restart does not wait on them; clients reconnect on their own.
+- **One instance only:** the list of who is watching and the change fan-out live in the server's memory. Running several instances behind a balancer would need a shared channel (for example Postgres LISTEN/NOTIFY) first; until then, pages on another instance only update when they refetch.
+
 ## Performance
 
 The target (NFR-1): board interactions at the 95th percentile under **200 ms with 50,000 tickets and tens of concurrent people**. That holds on a host with 4 or more CPUs (see [Sizing](#sizing)). It is checked with two tools that ship in the binary, so you can repeat it on your own hardware:

@@ -32,6 +32,9 @@ type rule struct {
 	missing bool
 	// owner: the resource belongs to one person; others cannot see it, so only the owner is checked.
 	owner bool
+	// stream: a live stream never ends on its own, so only the anonymous refusal is exercised here;
+	// its access and behaviour have their own tests.
+	stream bool
 }
 
 // accessRules classifies every route. A route missing here fails
@@ -86,6 +89,7 @@ var accessRules = map[string]rule{
 	"PUT /boards/{boardID}/columns":                                  {level: lvMaintainer},
 	"PUT /boards/{boardID}/cycle-time-statuses":                      {level: lvMaintainer},
 	"POST /projects/{key}/sprints":                                   {level: lvMaintainer},
+	"GET /grooming-sessions/{sessionID}/events":                      {level: lvAnyone, stream: true},
 	"POST /projects/{key}/grooming-sessions":                         {level: lvMaintainer},
 	"PATCH /grooming-sessions/{sessionID}":                           {level: lvMaintainer},
 	"DELETE /grooming-sessions/{sessionID}":                          {level: lvMaintainer},
@@ -258,7 +262,7 @@ func TestAccessAudit(t *testing.T) {
 			if resp, _ := e.anon().do(method, fx.path(pattern), body); resp.StatusCode != http.StatusUnauthorized {
 				t.Errorf("anonymous = %d, want 401", resp.StatusCode)
 			}
-			if rl.owner {
+			if rl.owner || rl.stream {
 				return // refused for non-owners by being invisible; the owner paths have their own tests
 			}
 			for _, who := range order {
