@@ -46,12 +46,12 @@ The script prints each step as it checks it. By hand, sign in with `curl -c jar 
 
 | Check | Requirement | Pass |
 |-------|-------------|------|
-| A maintainer can create, rename, start, close, and delete a session; contributors and read-only people cannot | FR-63, FR-65 | |
-| Tickets of the project can be queued, reordered, and removed; duplicates and foreign tickets are refused | FR-63 | |
-| The queue shows each ticket's title, description, type, and current points for preview | FR-63 | |
-| Anyone signed in can view a session | FR-65 | |
-| The migration is reversible; every new route is in the access audit and in `api/openapi.yaml` | definition of done | |
-| Vote statistics (average, median, low, high, spread, ? count, suggested card) are unit tested | FR-63 | |
+| A maintainer can create, rename, start, close, and delete a session; contributors and read-only people cannot | FR-63, FR-65 | Y |
+| Tickets of the project can be queued, reordered, and removed; duplicates and foreign tickets are refused | FR-63 | Y |
+| The queue shows each ticket's title, description, type, and current points for preview | FR-63 | Y |
+| Anyone signed in can view a session | FR-65 | Y |
+| The migration is reversible; every new route is in the access audit and in `api/openapi.yaml` | definition of done | Y |
+| Vote statistics (average, median, low, high, spread, ? count, suggested card) are unit tested | FR-63 | Y |
 
 The Pass column is filled in when someone other than the author runs the demo.
 
