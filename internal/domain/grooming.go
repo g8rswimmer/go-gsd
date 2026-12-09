@@ -64,10 +64,31 @@ type GroomingTicket struct {
 	FinalPoints *int       `json:"final_points"`
 }
 
-// GroomingDetail is a session together with its ordered queue.
+// GroomingVote is one participant's vote in the current round. Until the round
+// is revealed, only the viewer's own vote carries its card; everyone else's is
+// just "has voted". Unsure is a "?" card.
+type GroomingVote struct {
+	User   UserRef `json:"user"`
+	Value  *int    `json:"value,omitempty"`
+	Unsure bool    `json:"unsure,omitempty"`
+}
+
+// GroomingRound is the ticket being estimated and where its voting stands.
+type GroomingRound struct {
+	TicketKey string         `json:"ticket_key"`
+	Round     int            `json:"round"`
+	State     string         `json:"state"` // voting or revealed
+	Votes     []GroomingVote `json:"votes"`
+	MyVote    *GroomingVote  `json:"my_vote"`
+	Stats     *VoteStats     `json:"stats"` // only once revealed
+}
+
+// GroomingDetail is a session together with its ordered queue and, while a
+// ticket is open, the state of its voting as seen by the requesting viewer.
 type GroomingDetail struct {
 	GroomingSession
 	Tickets []GroomingTicket `json:"tickets"`
+	Current *GroomingRound   `json:"current"`
 }
 
 // VoteStats summarizes a revealed round. Votes of "?" are counted but excluded

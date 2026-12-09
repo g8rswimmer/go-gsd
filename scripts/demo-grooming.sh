@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase 7 demo (M1): grooming sessions through the real API.
+# Phase 7 demo (M2): grooming sessions through the real API.
 # Run against a running, seeded demo stack (make demo && make demo-seed). It
 # creates a scratch session and three scratch tickets in the APP project and
 # removes them at the end, so it can be re-run.
@@ -100,6 +100,48 @@ req bob PATCH "$S" "{\"name\":\"$NAME (renamed)\"}"
 expect 200 "Bob renames it" "(renamed)"
 req bob POST "$S/start"
 expect 200 "Bob starts the session" '"state":"active"'
+
+step "M2: open a ticket and vote; cards stay hidden until the reveal"
+req bob POST "$S/tickets/$TC/open"
+expect 200 "Bob opens $TC for voting" '"state":"voting"'
+req carol PUT "$S/tickets/$TC/vote" '{"points":5}'
+expect 200 "Carol votes 5"
+req carol PUT "$S/tickets/$TC/vote" '{"points":4}'
+expect 400 "4 is not on the deck (? 1 2 3 5 8 13)"
+req dave PUT "$S/tickets/$TC/vote" '{"points":5}'
+expect 403 "a read-only person cannot vote"
+req bob PUT "$S/tickets/$TC/vote" '{"points":8}'
+expect 200 "Bob votes 8"
+req alice PUT "$S/tickets/$TC/vote" '{"unsure":true}'
+expect 200 "Alice votes ?"
+req carol PUT "$S/tickets/$TC/vote" '{"points":3}'
+expect 200 "Carol changes her mind to 3 before the reveal"
+req carol GET "$S"
+expect 200 "Carol sees the round: three voters" '"state":"voting"'
+case "$BODY" in *'"my_vote":{"user":{"id":'*'"value":3'*) ok "Carol sees her own card (3)" ;; *) fail "Carol's own card missing: $BODY" ;; esac
+refute "Carol cannot see Bob's 8 before the reveal" '"value":8'
+req dave GET "$S"
+refute "a watcher sees no cards at all before the reveal" '"value":'
+req carol POST "$S/tickets/$TC/reveal"
+expect 403 "a contributor cannot reveal"
+
+step "M2: reveal, statistics, re-vote"
+req bob POST "$S/tickets/$TC/reveal"
+expect 200 "Bob reveals" '"state":"revealed"'
+case "$BODY" in *'"count":2'*'"unsure":1'*) ok "two numeric cards and one ? are counted separately" ;; *) fail "stats: $BODY" ;; esac
+case "$BODY" in *'"average":5.5'*'"low":3'*'"high":8'*) ok "average 5.5, low 3, high 8" ;; *) fail "stats: $BODY" ;; esac
+case "$BODY" in *'"consensus":false'*'"suggested":5'*) ok "no consensus; the suggested card is 5 (the average rounded to the deck)" ;; *) fail "stats: $BODY" ;; esac
+req carol PUT "$S/tickets/$TC/vote" '{"points":5}'
+expect 400 "a revealed round takes no more votes"
+req bob POST "$S/tickets/$TC/revote"
+expect 200 "Bob calls a re-vote" '"round":2'
+req carol PUT "$S/tickets/$TC/vote" '{"points":5}'
+expect 200 "Round 2: Carol votes 5"
+req bob PUT "$S/tickets/$TC/vote" '{"points":5}'
+expect 200 "Round 2: Bob votes 5"
+req bob POST "$S/tickets/$TC/reveal"
+expect 200 "Bob reveals round 2" '"consensus":true'
+ok "everyone agrees on 5"
 
 step "Clean up"
 req bob POST "$S/close"
