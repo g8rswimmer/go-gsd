@@ -180,6 +180,8 @@ func New(d Deps) http.Handler {
 			r.Put("/grooming-sessions/{sessionID}/tickets/{ticketKey}/vote", s.voteGrooming)
 			r.Post("/grooming-sessions/{sessionID}/tickets/{ticketKey}/reveal", s.revealGrooming)
 			r.Post("/grooming-sessions/{sessionID}/tickets/{ticketKey}/revote", s.revoteGrooming)
+			r.Post("/grooming-sessions/{sessionID}/tickets/{ticketKey}/accept", s.acceptGrooming)
+			r.Post("/grooming-sessions/{sessionID}/tickets/{ticketKey}/skip", s.skipGrooming)
 			r.Post("/projects/{key}/sprints", s.createSprint)
 			r.Get("/projects/{key}/epics", s.listEpics)
 			r.Get("/sprints/{sprintID}", s.getSprint)

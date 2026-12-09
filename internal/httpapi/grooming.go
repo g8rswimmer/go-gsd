@@ -311,3 +311,37 @@ func (s *Server) voteGrooming(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, d)
 }
+
+func (s *Server) skipGrooming(w http.ResponseWriter, r *http.Request) {
+	s.groomingAction(w, r, func(g domain.GroomingSession, p domain.Project, n int64) error {
+		return s.Store.SkipGrooming(r.Context(), s.OrgID, g.ID, p.ID, n)
+	})
+}
+
+// acceptGrooming settles the revealed ticket on {"points": n} and writes it to the ticket.
+func (s *Server) acceptGrooming(w http.ResponseWriter, r *http.Request) {
+	g, p, n, ok := s.groomingRound(w, r, auth.PermGroomManage)
+	if !ok {
+		return
+	}
+	var req struct {
+		Points *int `json:"points"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	if req.Points == nil {
+		problem(w, http.StatusBadRequest, "points is required")
+		return
+	}
+	if err := s.Store.AcceptGrooming(r.Context(), s.OrgID, g.ID, p.ID, n, userFrom(r.Context()).ID, *req.Points); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	d, err := s.Store.GroomingDetail(r.Context(), s.OrgID, g.ID, userFrom(r.Context()).ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
+}

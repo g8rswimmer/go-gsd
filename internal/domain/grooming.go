@@ -38,17 +38,18 @@ func ValidateDeckValue(p int) error {
 
 // GroomingSession is a planning poker session.
 type GroomingSession struct {
-	ID            int64      `json:"id"`
-	Name          string     `json:"name"`
-	State         string     `json:"state"`
-	Facilitator   UserRef    `json:"facilitator"`
-	Version       int64      `json:"version"`
-	TicketCount   int        `json:"ticket_count"`
-	AcceptedCount int        `json:"accepted_count"`
-	SkippedCount  int        `json:"skipped_count"`
-	CreatedAt     time.Time  `json:"created_at"`
-	StartedAt     *time.Time `json:"started_at"`
-	ClosedAt      *time.Time `json:"closed_at"`
+	ID             int64      `json:"id"`
+	Name           string     `json:"name"`
+	State          string     `json:"state"`
+	Facilitator    UserRef    `json:"facilitator"`
+	Version        int64      `json:"version"`
+	TicketCount    int        `json:"ticket_count"`
+	AcceptedCount  int        `json:"accepted_count"`
+	SkippedCount   int        `json:"skipped_count"`
+	AcceptedPoints int        `json:"accepted_points"`
+	CreatedAt      time.Time  `json:"created_at"`
+	StartedAt      *time.Time `json:"started_at"`
+	ClosedAt       *time.Time `json:"closed_at"`
 }
 
 // GroomingTicket is a queued ticket with enough detail to preview it.

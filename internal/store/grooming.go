@@ -11,14 +11,15 @@ const groomingCols = `g.id, g.name, g.state, g.version, g.created_at, g.started_
     u.id, u.name,
     (SELECT count(*) FROM grooming_session_tickets x WHERE x.session_id = g.id),
     (SELECT count(*) FROM grooming_session_tickets x WHERE x.session_id = g.id AND x.state = 'accepted'),
-    (SELECT count(*) FROM grooming_session_tickets x WHERE x.session_id = g.id AND x.state = 'skipped')`
+    (SELECT count(*) FROM grooming_session_tickets x WHERE x.session_id = g.id AND x.state = 'skipped'),
+    (SELECT COALESCE(sum(x.final_points), 0) FROM grooming_session_tickets x WHERE x.session_id = g.id AND x.state = 'accepted')`
 
 const groomingFrom = ` FROM grooming_sessions g JOIN users u ON u.id = g.facilitator_id`
 
 func scanGrooming(r scanner) (domain.GroomingSession, error) {
 	var g domain.GroomingSession
 	err := r.Scan(&g.ID, &g.Name, &g.State, &g.Version, &g.CreatedAt, &g.StartedAt, &g.ClosedAt,
-		&g.Facilitator.ID, &g.Facilitator.Name, &g.TicketCount, &g.AcceptedCount, &g.SkippedCount)
+		&g.Facilitator.ID, &g.Facilitator.Name, &g.TicketCount, &g.AcceptedCount, &g.SkippedCount, &g.AcceptedPoints)
 	return g, err
 }
 
@@ -54,7 +55,7 @@ func (s *Store) GetGroomingSession(ctx context.Context, orgID, id int64) (domain
 func scanGroomingWithProject(r scanner, projectID *int64) (domain.GroomingSession, error) {
 	var g domain.GroomingSession
 	err := r.Scan(&g.ID, &g.Name, &g.State, &g.Version, &g.CreatedAt, &g.StartedAt, &g.ClosedAt,
-		&g.Facilitator.ID, &g.Facilitator.Name, &g.TicketCount, &g.AcceptedCount, &g.SkippedCount, projectID)
+		&g.Facilitator.ID, &g.Facilitator.Name, &g.TicketCount, &g.AcceptedCount, &g.SkippedCount, &g.AcceptedPoints, projectID)
 	return g, err
 }
 
@@ -505,6 +506,58 @@ func (s *Store) RevoteGrooming(ctx context.Context, orgID, id, projectID, number
 			return invalidf("only a revealed ticket can be voted on again")
 		}
 		if _, err := tx.Exec(ctx, `UPDATE grooming_session_tickets SET state = 'voting', round = round + 1 WHERE id = $1`, xid); err != nil {
+			return err
+		}
+		return bumpGrooming(ctx, tx, id)
+	})
+}
+
+// AcceptGrooming settles the revealed ticket on points, a card from the deck,
+// and writes them to the ticket in the same transaction, so the ticket's
+// history, scope-change tracking and webhooks see an ordinary points edit by
+// actorID.
+func (s *Store) AcceptGrooming(ctx context.Context, orgID, id, projectID, number, actorID int64, points int) error {
+	if err := domain.ValidateDeckValue(points); err != nil {
+		return invalidf("%s", err)
+	}
+	return s.inTx(ctx, func(tx txn) error {
+		if err := lockActiveGrooming(ctx, tx, orgID, id); err != nil {
+			return err
+		}
+		xid, state, _, err := queueRow(ctx, tx, id, projectID, number)
+		if err != nil {
+			return err
+		}
+		if state != domain.QueueRevealed {
+			return invalidf("reveal the votes before accepting points")
+		}
+		patch := TicketPatch{Points: domain.Optional[int]{Set: true, Valid: true, Value: points}}
+		if _, err := updateTicketTx(ctx, tx, orgID, projectID, number, actorID, patch, nil); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE grooming_session_tickets
+			SET state = 'accepted', final_points = $2, accepted_by = $3, accepted_at = now() WHERE id = $1`,
+			xid, points, actorID); err != nil {
+			return err
+		}
+		return bumpGrooming(ctx, tx, id)
+	})
+}
+
+// SkipGrooming sets a ticket aside without estimating it; it can be opened again later.
+func (s *Store) SkipGrooming(ctx context.Context, orgID, id, projectID, number int64) error {
+	return s.inTx(ctx, func(tx txn) error {
+		if err := lockActiveGrooming(ctx, tx, orgID, id); err != nil {
+			return err
+		}
+		xid, state, _, err := queueRow(ctx, tx, id, projectID, number)
+		if err != nil {
+			return err
+		}
+		if state == domain.QueueSkipped || state == domain.QueueAccepted {
+			return invalidf("the ticket has already been settled")
+		}
+		if _, err := tx.Exec(ctx, `UPDATE grooming_session_tickets SET state = 'skipped' WHERE id = $1`, xid); err != nil {
 			return err
 		}
 		return bumpGrooming(ctx, tx, id)
