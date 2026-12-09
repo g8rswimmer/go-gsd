@@ -51,6 +51,10 @@ type Deps struct {
 
 	// ReportCacheTTL is how long a report's answer is reused; 0 computes every one afresh.
 	ReportCacheTTL time.Duration
+
+	// StreamsDone, when closed, ends every live stream (SSE) so a shutdown does
+	// not wait on them. Nil means they end only when their client leaves.
+	StreamsDone <-chan struct{}
 }
 
 // Server holds the dependencies shared by handlers.
@@ -59,11 +63,12 @@ type Server struct {
 	dummyHash func() string // hash verified for unknown emails to equalize login timing
 	limits    *limiters
 	writes    atomic.Uint64 // counts successful changes, so cached reports can tell they are stale
+	hub       *groomingHub  // live grooming sessions' subscribers
 }
 
 // New builds the HTTP handler.
 func New(d Deps) http.Handler {
-	s := &Server{Deps: d, limits: newLimiters(d.Limits)}
+	s := &Server{Deps: d, limits: newLimiters(d.Limits), hub: newGroomingHub()}
 	var once sync.Once
 	var hash string
 	s.dummyHash = func() string {
@@ -169,6 +174,7 @@ func New(d Deps) http.Handler {
 			r.Get("/projects/{key}/grooming-sessions", s.listGroomingSessions)
 			r.Post("/projects/{key}/grooming-sessions", s.createGroomingSession)
 			r.Get("/grooming-sessions/{sessionID}", s.getGroomingSession)
+			r.Get("/grooming-sessions/{sessionID}/events", s.groomingEvents)
 			r.Patch("/grooming-sessions/{sessionID}", s.updateGroomingSession)
 			r.Delete("/grooming-sessions/{sessionID}", s.deleteGroomingSession)
 			r.Post("/grooming-sessions/{sessionID}/start", s.startGroomingSession)

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase 7 demo (M3): grooming sessions through the real API.
+# Phase 7 demo (M4): grooming sessions through the real API, with live updates.
 # Run against a running, seeded demo stack (make demo && make demo-seed). It
 # creates a scratch session and three scratch tickets in the APP project and
 # removes them at the end, so it can be re-run.
@@ -8,7 +8,8 @@ set -euo pipefail
 BASE="${GSD_URL:-http://localhost:8080}"
 PASSWORD="demo-password"
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+pids=""
+trap 'for p in $pids; do kill "$p" 2>/dev/null || true; done; rm -rf "$work"' EXIT
 
 pass=0
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -101,6 +102,25 @@ expect 200 "Bob renames it" "(renamed)"
 req bob POST "$S/start"
 expect 200 "Bob starts the session" '"state":"active"'
 
+step "M4: Carol and Dave open the session's live stream (as the screen will)"
+# stream NAME -> holds the session's event stream open in the background, into $work/NAME.sse
+stream() {
+  curl -sN --max-time 120 -b "$work/$1" "$BASE/api/v1$S/events" > "$work/$1.sse" 2>/dev/null &
+  pids="$pids $!"
+  disown "$!" 2>/dev/null || true # so stopping it later prints no job notice
+  for _ in $(seq 1 50); do
+    grep -q 'event: changed' "$work/$1.sse" 2>/dev/null && return 0
+    sleep 0.1
+  done
+  fail "$1's stream sent nothing"
+}
+stream carol
+ok "Carol's stream opens and sends a first \"changed\" so she can sync"
+stream dave
+ok "Dave's stream opens the same way"
+req bob GET "$S"
+case "$BODY" in *'Carol'*'Dave'*|*'Dave'*'Carol'*) ok "the session lists who is watching live" ;; *) fail "viewers: $BODY" ;; esac
+
 step "M2: open a ticket and vote; cards stay hidden until the reveal"
 req bob POST "$S/tickets/$TC/open"
 expect 200 "Bob opens $TC for voting" '"state":"voting"'
@@ -165,6 +185,18 @@ req bob POST "$S/tickets/$TA/skip"
 expect 200 "Bob skips $TA; it keeps no points" '"skipped_count":1'
 req bob POST "$S/tickets/$TA/open"
 expect 200 "Bob opens it again later; it starts a fresh round" '"round":2'
+
+step "M4: every change reached the live streams, and the streams carry no votes"
+sleep 1
+changes="$(grep -c 'event: changed' "$work/carol.sse" || true)"
+[ "$changes" -ge 5 ] || fail "Carol's stream saw only $changes changes"
+ok "Carol's stream was told of $changes changes (joins, opens, votes, reveal, accept)"
+case "$(cat "$work/dave.sse")" in *'"value"'*|*'points'*) fail "a stream leaked vote data" ;; *) ok "no stream carried a card or a point value" ;; esac
+kill $pids 2>/dev/null || true
+pids=""
+sleep 1
+req bob GET "$S"
+expect 200 "after both leave, nobody is listed as watching" '"viewers":[]'
 
 step "Clean up"
 req bob POST "$S/close"

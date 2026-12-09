@@ -76,12 +76,7 @@ func (s *Server) getGroomingSession(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	d, err := s.Store.GroomingDetail(r.Context(), s.OrgID, g.ID, userFrom(r.Context()).ID)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, d)
+	s.sendGrooming(w, r, g.ID)
 }
 
 func (s *Server) updateGroomingSession(w http.ResponseWriter, r *http.Request) {
@@ -108,6 +103,7 @@ func (s *Server) updateGroomingSession(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	s.hub.publish(g.ID)
 	writeJSON(w, http.StatusOK, updated)
 }
 
@@ -120,6 +116,7 @@ func (s *Server) deleteGroomingSession(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	s.hub.publish(g.ID)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -133,6 +130,7 @@ func (s *Server) startGroomingSession(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	s.hub.publish(g.ID)
 	writeJSON(w, http.StatusOK, started)
 }
 
@@ -146,6 +144,7 @@ func (s *Server) closeGroomingSession(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	s.hub.publish(g.ID)
 	writeJSON(w, http.StatusOK, closed)
 }
 
@@ -186,12 +185,8 @@ func (s *Server) addGroomingTickets(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	d, err := s.Store.GroomingDetail(r.Context(), s.OrgID, g.ID, userFrom(r.Context()).ID)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, d)
+	s.hub.publish(g.ID)
+	s.sendGrooming(w, r, g.ID)
 }
 
 func (s *Server) removeGroomingTicket(w http.ResponseWriter, r *http.Request) {
@@ -207,6 +202,7 @@ func (s *Server) removeGroomingTicket(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	s.hub.publish(g.ID)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -229,12 +225,8 @@ func (s *Server) moveGroomingTicket(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	d, err := s.Store.GroomingDetail(r.Context(), s.OrgID, g.ID, userFrom(r.Context()).ID)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, d)
+	s.hub.publish(g.ID)
+	s.sendGrooming(w, r, g.ID)
 }
 
 // groomingRound loads the session and ticket number for a voting action, after
@@ -257,12 +249,8 @@ func (s *Server) groomingAction(w http.ResponseWriter, r *http.Request, do func(
 		s.fail(w, r, err)
 		return
 	}
-	d, err := s.Store.GroomingDetail(r.Context(), s.OrgID, g.ID, userFrom(r.Context()).ID)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, d)
+	s.hub.publish(g.ID)
+	s.sendGrooming(w, r, g.ID)
 }
 
 func (s *Server) openGroomingTicket(w http.ResponseWriter, r *http.Request) {
@@ -304,12 +292,8 @@ func (s *Server) voteGrooming(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	d, err := s.Store.GroomingDetail(r.Context(), s.OrgID, g.ID, userFrom(r.Context()).ID)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, d)
+	s.hub.publish(g.ID)
+	s.sendGrooming(w, r, g.ID)
 }
 
 func (s *Server) skipGrooming(w http.ResponseWriter, r *http.Request) {
@@ -338,10 +322,18 @@ func (s *Server) acceptGrooming(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	d, err := s.Store.GroomingDetail(r.Context(), s.OrgID, g.ID, userFrom(r.Context()).ID)
+	s.hub.publish(g.ID)
+	s.sendGrooming(w, r, g.ID)
+}
+
+// sendGrooming answers with the session as the caller may see it, plus who is
+// watching it live.
+func (s *Server) sendGrooming(w http.ResponseWriter, r *http.Request, id int64) {
+	d, err := s.Store.GroomingDetail(r.Context(), s.OrgID, id, userFrom(r.Context()).ID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	d.Viewers = s.hub.viewers(id)
 	writeJSON(w, http.StatusOK, d)
 }

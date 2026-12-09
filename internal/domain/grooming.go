@@ -90,6 +90,7 @@ type GroomingDetail struct {
 	GroomingSession
 	Tickets []GroomingTicket `json:"tickets"`
 	Current *GroomingRound   `json:"current"`
+	Viewers []UserRef        `json:"viewers"` // people connected to the live stream right now
 }
 
 // VoteStats summarizes a revealed round. Votes of "?" are counted but excluded
