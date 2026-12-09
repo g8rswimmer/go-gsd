@@ -28,7 +28,7 @@
 | D22 | Project roles | `contributor`, `maintainer`, `project_admin` confirmed (FR-65) |
 | D23 | Ticket edit rights | A contributor can edit and transition any ticket in the project, not only their own |
 | D24 | Private projects | Not needed; users not invited to a project can only view it |
-| D25 | Planning poker | Real-time voting (WebSocket) when built, post-MVP (FR-63) |
+| D25 | Planning poker | Real-time voting over SSE (not WebSocket); maintainer+ facilitates, contributors vote; facilitator picks the final points (FR-63, Phase 7) |
 
 ## Phase 1 implementation decisions (please review)
 
