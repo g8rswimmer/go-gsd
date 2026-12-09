@@ -46,11 +46,11 @@ The script prints each step as it checks it. By hand, sign in with `curl -c jar 
 
 | Check | Requirement | Pass |
 |-------|-------------|------|
-| Accepting writes the points to the ticket, in one transaction with the queue update | FR-63 | |
-| The change appears in ticket history like any points edit, and flags scope change in a running sprint | FR-64 | |
-| Only a revealed ticket can be accepted, only with a deck card, and only by a maintainer | FR-63, FR-65 | |
-| A ticket can be skipped and opened again; an accepted ticket can be re-estimated | FR-63 | |
-| The session reports accepted count, skipped count, and accepted points | FR-63 | |
+| Accepting writes the points to the ticket, in one transaction with the queue update | FR-63 | Y |
+| The change appears in ticket history like any points edit, and flags scope change in a running sprint | FR-64 | Y |
+| Only a revealed ticket can be accepted, only with a deck card, and only by a maintainer | FR-63, FR-65 | Y |
+| A ticket can be skipped and opened again; an accepted ticket can be re-estimated | FR-63 | Y |
+| The session reports accepted count, skipped count, and accepted points | FR-63 | Y |
 
 The Pass column is filled in when someone other than the author runs the demo.
 
