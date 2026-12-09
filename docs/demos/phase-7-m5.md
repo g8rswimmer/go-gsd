@@ -62,16 +62,16 @@ Use two browser profiles (or one normal and one private window) so two people ar
 
 | Check | Requirement | Pass |
 |-------|-------------|------|
-| A maintainer creates a session, queues tickets from the project, reorders, removes, and starts it from the UI | FR-63 | |
-| Participants preview the selected ticket (title, type, points, description) and can open the full ticket | FR-63 | |
-| Contributors vote with the deck; the pressed card is their own; changing a card before the reveal works | FR-63 | |
-| Cards are hidden from others until the reveal, in the UI as in the API | FR-63 | |
-| The reveal shows average, median, low, high, spread, ? count, and a bar per card, on every page at once | FR-63 | |
-| The facilitator accepts a card (the suggestion is preselected); the points land on the ticket and in its history | FR-63, FR-64 | |
-| Join, vote, reveal, and accept appear on other people's pages without a reload; presence is listed | FR-63 | |
-| With the stream down the page falls back to polling and recovers by itself | FR-63 | |
-| Contributors and read-only people see only the controls they may use | FR-65 | |
-| `make a11y` passes with the new pages, in both themes, at desktop and phone width | accessibility rule | |
+| A maintainer creates a session, queues tickets from the project, reorders, removes, and starts it from the UI | FR-63 | Y |
+| Participants preview the selected ticket (title, type, points, description) and can open the full ticket | FR-63 | Y |
+| Contributors vote with the deck; the pressed card is their own; changing a card before the reveal works | FR-63 | Y |
+| Cards are hidden from others until the reveal, in the UI as in the API | FR-63 | Y |
+| The reveal shows average, median, low, high, spread, ? count, and a bar per card, on every page at once | FR-63 | Y |
+| The facilitator accepts a card (the suggestion is preselected); the points land on the ticket and in its history | FR-63, FR-64 | Y |
+| Join, vote, reveal, and accept appear on other people's pages without a reload; presence is listed | FR-63 | Y |
+| With the stream down the page falls back to polling and recovers by itself | FR-63 | Y |
+| Contributors and read-only people see only the controls they may use | FR-65 | Y |
+| `make a11y` passes with the new pages, in both themes, at desktop and phone width | accessibility rule | Y |
 
 The Pass column is filled in when someone other than the author runs the demo.
 
