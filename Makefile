@@ -1,4 +1,4 @@
-.PHONY: build test test-integration lint vet web run db-up db-down demo demo-seed demo-smoke demo-grooming demo-load demo-bench a11y demo-replay demo-receiver demo-down ci
+.PHONY: build test test-integration lint vet web run db-up db-down demo demo-seed demo-smoke demo-grooming demo-grooming-ui demo-load demo-bench a11y demo-replay demo-receiver demo-down ci
 
 VERSION ?= dev
 DEMO_COMPOSE := docker compose -f deploy/demo/compose.yml
@@ -46,6 +46,10 @@ demo-smoke:
 
 demo-grooming:
 	./scripts/demo-grooming.sh
+
+# The same flow through the web UI in real Chrome, as two people at once (needs Chrome; see scripts/a11y).
+demo-grooming-ui:
+	cd scripts/a11y && npm ci --silent && node grooming-flow.mjs
 
 # Performance check (docs/operator-guide.md, "Performance"): a LOAD project of 50,000 tickets
 # with a year of history, then 30 simulated people against it. Fails if a board
