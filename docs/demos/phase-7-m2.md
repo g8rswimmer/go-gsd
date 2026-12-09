@@ -47,12 +47,12 @@ The script prints each step as it checks it. By hand, sign in with `curl -c jar 
 
 | Check | Requirement | Pass |
 |-------|-------------|------|
-| One ticket at a time is open; opening another puts the first back in the queue with its votes kept | FR-63 | |
-| Cards are hidden from everyone but their owner until the reveal, for every role | FR-63 | |
-| Voting needs contributor; opening, revealing, and re-voting need maintainer | FR-65 | |
-| A card can be changed until the reveal; only deck values are accepted | FR-63 | |
-| `?` votes are counted but excluded from the average, median, low, high, and spread | FR-63 | |
-| A re-vote starts a new round; earlier rounds are kept | FR-63 | |
+| One ticket at a time is open; opening another puts the first back in the queue with its votes kept | FR-63 | Y |
+| Cards are hidden from everyone but their owner until the reveal, for every role | FR-63 | Y |
+| Voting needs contributor; opening, revealing, and re-voting need maintainer | FR-65 | Y |
+| A card can be changed until the reveal; only deck values are accepted | FR-63 | Y |
+| `?` votes are counted but excluded from the average, median, low, high, and spread | FR-63 | Y |
+| A re-vote starts a new round; earlier rounds are kept | FR-63 | Y |
 
 The Pass column is filled in when someone other than the author runs the demo.
 
