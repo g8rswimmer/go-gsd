@@ -63,16 +63,16 @@ curl -b jar localhost:8080/api/v1/projects/APP/retro-settings
 
 | Check | Requirement | Pass |
 |-------|-------------|------|
-| A maintainer starts a retro for a running or completed sprint, and not for one that has not started | FR-69 | |
-| A sprint has at most one retro; deleting it lets the sprint have another | FR-69 | |
-| Contributors and read-only people cannot start, delete, or record the goal check; everyone signed in can read | FR-65, FR-69 | |
-| The retro page shows the sprint's goal, committed and completed numbers, and scope change | FR-69 | |
-| The sprint goal check (met, partly, not, with a note) is recorded, shown to everyone, and can be cleared | FR-74 | |
-| The retro settings (due days 1 to 90, votes 1 to 10, pulse) can be read by anyone and changed by maintainers, with the limits enforced | FR-72 | |
-| A retro keeps the vote budget it started with when the setting changes | FR-71 | |
-| The sprint header has a Retro button; the Retros tab and the settings page are reachable from the project | FR-69 | |
-| The migration is reversible; every new route is in the access audit and in `api/openapi.yaml` | definition of done | |
-| `make a11y` passes with the new pages | NFR-6 | |
+| A maintainer starts a retro for a running or completed sprint, and not for one that has not started | FR-69 | Y |
+| A sprint has at most one retro; deleting it lets the sprint have another | FR-69 | Y |
+| Contributors and read-only people cannot start, delete, or record the goal check; everyone signed in can read | FR-65, FR-69 | Y |
+| The retro page shows the sprint's goal, committed and completed numbers, and scope change | FR-69 | Y |
+| The sprint goal check (met, partly, not, with a note) is recorded, shown to everyone, and can be cleared | FR-74 | Y |
+| The retro settings (due days 1 to 90, votes 1 to 10, pulse) can be read by anyone and changed by maintainers, with the limits enforced | FR-72 | Y |
+| A retro keeps the vote budget it started with when the setting changes | FR-71 | Y |
+| The sprint header has a Retro button; the Retros tab and the settings page are reachable from the project | FR-69 | Y |
+| The migration is reversible; every new route is in the access audit and in `api/openapi.yaml` | definition of done | Y |
+| `make a11y` passes with the new pages | NFR-6 | Y |
 
 The Pass column is filled in when someone other than the author runs the demo.
 
