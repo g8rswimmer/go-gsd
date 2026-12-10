@@ -82,6 +82,10 @@ jobs:
           curl -fsS http://localhost:8080/api/v1/version
           curl -fsS http://localhost:8080/ | grep -q "<title>go-gsd</title>"
           make demo-smoke
+      - name: Grooming walkthrough (API, then the web UI as two people)
+        run: |
+          make demo-grooming
+          make demo-grooming-ui
       - name: Accessibility audit
         run: make a11y
       # The 200 ms target at 30 people needs 4 or more CPUs. A CI runner has about 2 slow shared ones
@@ -92,6 +96,8 @@ jobs:
         run: |
           make demo-load
           DURATION=20s USERS=10 BOARD_P95=2000ms make demo-bench
+          # Grooming's live stream: every change must reach every stream, and fast enough.
+          USERS=10 ROUNDS=10 FANOUT_P95=2s make demo-bench-live
       - if: failure()
         run: docker compose -f deploy/demo/compose.yml logs
       - if: always()

@@ -69,9 +69,12 @@ for (const scheme of ["dark", "light"]) {
         await call("POST", `/grooming-sessions/${s.id}/tickets/${keys[0]}/open`);
         await call("PUT", `/grooming-sessions/${s.id}/tickets/${keys[0]}/vote`, { points: 5 });
       }
-      return `/p/WEB/grooming/${s.id}`;
+      // The demo data's closed session (history, a second round, a skipped ticket), if it was seeded.
+      const app = (await (await call("GET", "/projects/APP/grooming-sessions")).json()).items.find((x) => x.name === "Sprint 2 grooming");
+      return { active: `/p/WEB/grooming/${s.id}`, closed: app ? `/p/APP/grooming/${app.id}` : null };
     });
-    for (const [name, path] of [...PAGES, ["Grooming session", sessionPath]]) {
+    const sessionPages = [["Grooming session", sessionPath.active], ...(sessionPath.closed ? [["Grooming session (closed)", sessionPath.closed]] : [])];
+    for (const [name, path] of [...PAGES, ...sessionPages]) {
       // A grooming session holds a live stream open, so the network never goes idle.
       await page.goto(BASE + path, { waitUntil: path.includes("/grooming/") ? "domcontentloaded" : "networkidle0" });
       await new Promise((r) => setTimeout(r, 400));

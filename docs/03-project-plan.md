@@ -91,9 +91,10 @@ Added after Phase 5, once it was clear an install had no way to manage its peopl
 - **Demo artifact:** the `v0.1.0` release image and a final end-to-end demo script (`docs/demos/release.md`) covering both the Scrum and Kanban success criteria, with the full cumulative seed and a 50k-ticket load seed for the performance check; the release gate runs the smoke test, the accessibility audit, and the benchmark (10 people at a coarse 2 s limit on a slow 2-CPU runner)
 
 ## Phase 7 - Ticket grooming (post-v0.1.0)
-Planning poker sessions with SSE live voting; see [06-grooming-plan.md](06-grooming-plan.md) for the design and milestones M1 to M6.
-- **Exit:** a facilitator can run a session, participants vote live, and agreed points land on the tickets
-- **Demo artifact:** `demo-phase-7` build and `docs/demos/phase-7.md`
+Planning poker sessions with live voting over Server-Sent Events (FR-63). Design and decisions: [06-grooming-plan.md](06-grooming-plan.md). Built as six milestones, one pull request each:
+- M1: sessions and the ticket queue (migration, permission, API). M2: voting, the reveal, and statistics. M3: accepting points onto the ticket. M4: live updates. M5: the screens. M6: seed data, smoke checks, load check, docs, and release.
+- **Exit:** a facilitator can run a session, participants vote live without seeing each other's cards, and the agreed points land on the tickets; the access, accessibility, smoke, and live-stream checks pass
+- **Demo artifact:** `demo-phase-7` build and `docs/demos/phase-7.md` (with `docs/demos/phase-7-m1.md` to `phase-7-m5.md` for each milestone); the tag is created at the gate, after someone other than the author runs the demo
 
 **Total: about 12 weeks** for the full MVP. The Jira and Meta additions add scope to Phases 2 to 5; if the estimate grows beyond about 14 weeks, cut P1 items in this order: FR-47 (auto-close) and FR-42 (intake API) first, as you directed, then FR-48, 49, 50, 58, 59. P0 items stay. If time is tight, Phase 5 can slip to v0.2 without breaking the other success criteria (only #4 depends on it).
 

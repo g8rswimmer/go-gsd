@@ -52,6 +52,7 @@ Used only by the compose files and the command-line tools: `GSD_PORT` and `GSD_V
 | `seed` | Load the demo organization into an empty database. **Not for production.** |
 | `seed-load` | Add a `LOAD` project of 50,000 tickets (`--tickets N`) for performance testing. **Not for production.** |
 | `bench` | Measure a running server with simulated people (see [Performance](#performance)). |
+| `bench-live` | Measure how fast grooming changes reach people's live streams (see [Grooming live updates](#grooming-live-updates)). |
 | `replay`, `receive` | The GitHub and webhook demo helpers. |
 
 In a container, `docker compose run --rm app <command>`.
@@ -158,6 +159,7 @@ Grooming sessions push changes to open pages over Server-Sent Events (`GET /api/
 
 - **Reverse proxy:** do not buffer or time out the stream. The server sends `X-Accel-Buffering: no` (nginx honors it) and a keepalive comment every 15 seconds; keep the proxy's read timeout above that (nginx `proxy_read_timeout` of at least 60s) and do not compress `text/event-stream`.
 - **Write timeout:** the server's 60 second write timeout is lifted for these streams only.
+- **Batching:** a stream waits 100 ms after a change before telling its viewer, so a room voting at once costs one or two reads per person instead of one per vote. A change therefore reaches a viewer in about 110 ms.
 - **Limits:** one person may hold 10 streams; an 11th gets 429. Streams are left out of `gsd_http_request_duration_seconds`, since their length is the viewer's, but they do count in `gsd_http_requests_in_flight`.
 - **Shutdown:** streams are ended first, so a restart does not wait on them; clients reconnect on their own.
 - **One instance only:** the list of who is watching and the change fan-out live in the server's memory. Running several instances behind a balancer would need a shared channel (for example Postgres LISTEN/NOTIFY) first; until then, pages on another instance only update when they refetch.
@@ -200,6 +202,25 @@ The reports line is the honest weak spot. In this mix a simulated person opens a
 Before the work described below, the same test (with the app run directly on the same laptop rather than in a container) gave board interactions a 95th percentile of **2.0 seconds** (Kanban board 2.2 s, planning 1.6 s, sprint board 1.3 s, moving a card 0.56 s) and everything else was slow with them, because the heavy calls kept the CPUs busy. Loading the `LOAD` project takes under two minutes in the container (about 20 seconds directly against a local Postgres).
 
 CI and the release gate run the same test with 10 people and a coarse 2 s limit. A GitHub runner has about 2 slow shared CPUs (loading the 50,000 tickets takes nearly three minutes there, and 10 people measured about 660 ms), so a tight limit would fail for reasons that are not the code. The 2 s limit still catches a real regression, since the same test gave several seconds on a fast machine before the performance work, and the numbers are in the log. It does not prove the 30-person figure, which is the reference run above; repeat that on your own hardware.
+
+### Grooming live updates
+
+`gsd bench-live` (`make demo-bench-live`) opens one live stream per simulated person on a single grooming session in the LOAD project, has the facilitator change the session, has everyone vote at once, and has each person re-read the session after events the way the web page does (one read at a time, at most every 250 ms). It fails if any stream misses a change, any call fails, or the 95th percentile of a change reaching a stream is over `--fanout-p95` (default 1 s).
+
+```sh
+make demo-bench-live                         # 30 people, 20 changes
+USERS=10 ROUNDS=10 FANOUT_P95=2s make demo-bench-live   # CI and the release gate
+```
+
+Measured on a developer laptop against the app run directly, with a 1,000-ticket LOAD project (a stream's cost does not depend on the number of tickets):
+
+| 30 people, 20 changes | Count | p50 | p95 | max |
+|-----------------------|------:|----:|----:|----:|
+| A change reaching a stream | 600 | 112 ms | 116 ms | 122 ms |
+| A vote, with all 30 streams open | 600 | 52 ms | 69 ms | 84 ms |
+| Re-reading the session after an event | 1,259 | 19 ms | 34 ms | 94 ms |
+
+No change was missed and nothing failed; with 40 people the figures are the same within a few milliseconds. The 110 ms for a change to arrive is the deliberate batching window. Before batching and read pacing, the same run needed 13,380 re-reads (every vote sent every person an event, so 30 people voting together cost 30 x 30 reads per ticket), 5,509 of them were refused by the per-person rate limit, and vote p95 was 690 ms.
 
 ### What made it fast
 

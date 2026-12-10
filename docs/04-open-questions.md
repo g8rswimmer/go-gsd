@@ -153,6 +153,19 @@ Defaults chosen where the requirements were silent. Reverse any you disagree wit
 | P77 | The database pool holds at least 10 connections, or two per CPU, unless the URL sets `pool_max_conns`: pgx's own default (the CPU count, at least 4) is thin for a team on a small host. | NFR-1 |
 | P78 | Schema changes in Phase 6 only add (a column, indexes), so upgrading from a demo build needs no data migration, and there is still no automated downgrade: restore the backup. | operability |
 
+## Phase 7 implementation decisions (please review)
+
+| # | Decision | Where |
+|---|----------|-------|
+| P79 | Live updates use Server-Sent Events, not WebSocket (D25). The stream carries no data, only "changed"; the client then re-reads the session, so what each person may see is decided in one place and a vote can never leak through the stream. | FR-63 |
+| P80 | Maintainers and up run a session (create, queue, open, reveal, accept); contributors vote; everyone signed in can watch. The facilitator is the person who creates it. | FR-63, FR-65 |
+| P81 | The deck is `?`, 1, 2, 3, 5, 8, 13. `?` is counted but excluded from the average, median, low, high, and spread. The suggested card is the consensus, else the average rounded to the nearest card (a tie goes to the larger). The facilitator may accept any card. | FR-63 |
+| P82 | Accepting writes the points through the ordinary ticket update in the same transaction, so history, scope-change tracking, and webhooks apply. It does not check whether the ticket was edited since it was queued: the latest decision wins. | FR-63, FR-64 |
+| P83 | A re-vote starts a new round and keeps the earlier rounds' votes. Opening another ticket puts the open one back in the queue with its votes. An accepted or skipped ticket can be opened again for a new round. | FR-63 |
+| P84 | A stream waits 100 ms after a change before telling its viewer, and the page re-reads at most every 250 ms, so a room voting at once is one or two reads per person, not one per vote. Measured with 30 people voting together: reads fell from 13,380 to 1,259 and vote p95 from 690 ms to 69 ms. One person may hold 10 streams. | NFR-1 |
+| P85 | Live updates are held in the server's memory (a single instance). "Who is here" means people with a stream open. Several instances would need a shared channel such as Postgres LISTEN/NOTIFY. | operability |
+| P86 | The demo's grooming data accepts the points the tickets already carry, so the backlog and sprint totals the earlier demos describe do not change. | demo |
+
 ## Open
 
 None. All questions are resolved; the next step is review and commit.

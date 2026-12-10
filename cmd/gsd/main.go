@@ -7,6 +7,7 @@
 //	gsd seed-load [--tickets N]  fill a LOAD project with N tickets and a year of history, for performance tests
 //	gsd healthcheck  exit 0 if a server on this machine answers /healthz (the container's HEALTHCHECK)
 //	gsd bench   measure a running server's response times under load (see docs/operator-guide.md)
+//	gsd bench-live   measure how fast grooming changes reach people's live streams
 //	gsd passwd  reset a person's password from the server (GSD_PASSWD_EMAIL, GSD_NEW_PASSWORD)
 package main
 
@@ -54,11 +55,13 @@ func run(args []string) error {
 		return runReceive(args[1:])
 	case "bench":
 		return runBench(args[1:])
+	case "bench-live":
+		return runBenchLive(args[1:])
 	case "healthcheck":
 		return runHealthcheck(args[1:])
 	case "serve", "migrate", "seed", "seed-load", "passwd":
 	default:
-		return fmt.Errorf("unknown command %q (want serve, migrate, seed, seed-load, passwd, bench, healthcheck, replay, or receive)", cmd)
+		return fmt.Errorf("unknown command %q (want serve, migrate, seed, seed-load, passwd, bench, bench-live, healthcheck, replay, or receive)", cmd)
 	}
 
 	cfg, err := config.Load(os.Getenv)

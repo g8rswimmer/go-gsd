@@ -1,4 +1,4 @@
-.PHONY: build test test-integration lint vet web run db-up db-down demo demo-seed demo-smoke demo-grooming demo-grooming-ui demo-load demo-bench a11y demo-replay demo-receiver demo-down ci
+.PHONY: build test test-integration lint vet web run db-up db-down demo demo-seed demo-smoke demo-grooming demo-grooming-ui demo-load demo-bench demo-bench-live a11y demo-replay demo-receiver demo-down ci
 
 VERSION ?= dev
 DEMO_COMPOSE := docker compose -f deploy/demo/compose.yml
@@ -60,6 +60,10 @@ demo-load:
 
 demo-bench:
 	$(DEMO_COMPOSE) run --rm app bench --url http://app:8080 --duration $${DURATION:-30s} --users $${USERS:-30} --board-p95 $${BOARD_P95:-200ms}
+
+# Grooming's live stream: N people each hold a stream on one session while it changes (needs `make demo-load`).
+demo-bench-live:
+	$(DEMO_COMPOSE) run --rm app bench-live --url http://app:8080 --users $${USERS:-30} --rounds $${ROUNDS:-20} --fanout-p95 $${FANOUT_P95:-1s}
 
 # Accessibility audit of every page, dark and light, desktop and phone (needs Chrome and a seeded demo).
 a11y:

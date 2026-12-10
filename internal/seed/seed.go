@@ -570,7 +570,83 @@ func loadScrumDemo(ctx context.Context, st *store.Store, orgID int64, teamID fun
 			return err
 		}
 	}
-	return nil
+	return loadGroomingDemo(ctx, st, orgID, app, made, id)
+}
+
+// loadGroomingDemo adds two grooming sessions to Mobile App. One is closed and
+// has real history (a second round, a skipped ticket); its accepted points equal
+// the estimates the tickets already carry, so the backlog and sprint totals the
+// earlier demos describe do not move. The other is planned, queued with
+// tickets that still need estimates, ready to be started in the demo.
+func loadGroomingDemo(ctx context.Context, st *store.Store, orgID int64, app domain.Project, made []domain.Ticket, id func(string) int64) error {
+	num := func(n int) int64 { return made[n-1].Number }
+	bob, carol, alice := id(MaintainerEmail), id(ContributorEmail), id(AdminEmail)
+
+	closed, err := st.CreateGroomingSession(ctx, orgID, app.ID, bob, "Sprint 2 grooming")
+	if err != nil {
+		return err
+	}
+	if _, err := st.AddGroomingTickets(ctx, orgID, closed.ID, app.ID, []int64{num(9), num(10), num(11), num(13)}); err != nil {
+		return err
+	}
+	if _, err := st.StartGroomingSession(ctx, orgID, closed.ID); err != nil {
+		return err
+	}
+	vote := func(sessionID int64, n int, who int64, card int) error {
+		c := &card
+		if card == 0 {
+			c = nil // "?"
+		}
+		return st.VoteGrooming(ctx, orgID, sessionID, app.ID, num(n), who, c)
+	}
+	// Each step: open the ticket, everyone votes, reveal, and either accept or go again.
+	for _, r := range []struct {
+		n      int
+		rounds [][3]int // Alice, Bob, Carol (0 is "?")
+		accept int      // 0 skips
+	}{
+		{9, [][3]int{{5, 8, 13}, {8, 8, 5}}, 8}, // no consensus, so a second round
+		{10, [][3]int{{13, 8, 13}}, 13},
+		{11, [][3]int{{3, 3, 3}}, 3},
+		{13, [][3]int{{0, 3, 8}}, 0}, // too vague to estimate: skipped
+	} {
+		if err := st.OpenGroomingTicket(ctx, orgID, closed.ID, app.ID, num(r.n)); err != nil {
+			return err
+		}
+		for i, round := range r.rounds {
+			if i > 0 {
+				if err := st.RevoteGrooming(ctx, orgID, closed.ID, app.ID, num(r.n)); err != nil {
+					return err
+				}
+			}
+			for j, who := range []int64{alice, bob, carol} {
+				if err := vote(closed.ID, r.n, who, round[j]); err != nil {
+					return err
+				}
+			}
+			if err := st.RevealGrooming(ctx, orgID, closed.ID, app.ID, num(r.n)); err != nil {
+				return err
+			}
+		}
+		if r.accept == 0 {
+			err = st.SkipGrooming(ctx, orgID, closed.ID, app.ID, num(r.n))
+		} else {
+			err = st.AcceptGrooming(ctx, orgID, closed.ID, app.ID, num(r.n), bob, r.accept)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if _, err := st.CloseGroomingSession(ctx, orgID, closed.ID); err != nil {
+		return err
+	}
+
+	next, err := st.CreateGroomingSession(ctx, orgID, app.ID, bob, "Backlog grooming")
+	if err != nil {
+		return err
+	}
+	_, err = st.AddGroomingTickets(ctx, orgID, next.ID, app.ID, []int64{num(13), num(17), num(12), num(15)})
+	return err
 }
 
 func ptr[T any](v T) *T { return &v }

@@ -35,7 +35,7 @@ Use two browser profiles (or one normal and one private window) so two people ar
 
 | # | Step | Expected |
 |---|------|----------|
-| 1 | As Bob, open **Mobile App**, then the **Grooming** tab | "Grooming sessions" with a **New session** button and "No sessions yet" |
+| 1 | As Bob, open **Mobile App**, then the **Grooming** tab | "Grooming sessions" with a **New session** button. (With the demo seed from M6 on, it also lists two sessions; a stack seeded before that shows "No sessions yet".) |
 | 2 | Click **New session**, name it, create | You land on the session. It is **planned**; the notice says to add tickets and start. **Start session** is disabled until there is a ticket |
 | 3 | Click **Add tickets**, search, tick two or three, **Add** | The queue lists them in order, each with its state and current points (or "unestimated"). Tickets already queued show as ticked and disabled |
 | 4 | Use the arrows in the queue to reorder; use × to take one out | The order follows. Only tickets that have not been voted on can move or leave |

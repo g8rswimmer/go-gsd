@@ -106,6 +106,46 @@ func TestRunLoadsDemoDataIdempotently(t *testing.T) {
 		t.Errorf("WEB tickets = %d", len(wt))
 	}
 
+	// Phase 7: Mobile App has a closed grooming session with history and a planned one ready to run,
+	// and grooming did not move any estimate the earlier demos describe.
+	mobile, err := st.ProjectByKey(ctx, orgID, "APP")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions, err := st.ListGroomingSessions(ctx, orgID, mobile.ID)
+	if err != nil || len(sessions) != 2 {
+		t.Fatalf("APP grooming sessions = %+v, err %v", sessions, err)
+	}
+	planned, closed := sessions[0], sessions[1] // planned sorts before closed
+	if planned.Name != "Backlog grooming" || planned.State != domain.GroomingPlanned || planned.TicketCount != 4 || planned.Facilitator.Name == "" {
+		t.Errorf("planned session = %+v", planned)
+	}
+	if closed.Name != "Sprint 2 grooming" || closed.State != domain.GroomingClosed || closed.TicketCount != 4 ||
+		closed.AcceptedCount != 3 || closed.SkippedCount != 1 || closed.AcceptedPoints != 24 {
+		t.Errorf("closed session = %+v", closed)
+	}
+	detail, err := st.GroomingDetail(ctx, orgID, closed.ID, 0)
+	if err != nil || len(detail.Tickets) != 4 || detail.Tickets[0].Round != 2 || detail.Tickets[3].State != domain.QueueSkipped {
+		t.Errorf("closed session queue = %+v, err %v", detail.Tickets, err)
+	}
+	mobileTickets, _, err := st.ListTickets(ctx, mobile.ID, store.TicketFilter{Limit: 200})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tk := range mobileTickets {
+		for _, e := range []struct {
+			title  string
+			points int
+		}{{"Cache recent items", 8}, {"Sync conflict rules", 13}, {"Offline banner", 3}} {
+			if tk.Title == e.title && (tk.Points == nil || *tk.Points != e.points) {
+				t.Errorf("%s points = %v, want %d", tk.Key, tk.Points, e.points)
+			}
+		}
+		if tk.Title == "Accessibility audit" && tk.Points != nil {
+			t.Errorf("the skipped ticket gained points: %v", *tk.Points)
+		}
+	}
+
 	// Phase 2: the GSD board has a column over its WIP limit, and one exactly at its limit.
 	boards, err := st.ListBoards(ctx, orgID, gsd.ID)
 	if err != nil || len(boards) != 1 {

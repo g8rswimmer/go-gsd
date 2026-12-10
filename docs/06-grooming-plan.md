@@ -1,5 +1,16 @@
 # Phase 7 - Ticket Grooming (planning poker)
 
+## Status
+
+All six milestones are built (M1 to M6); each was one pull request with its own demo (`docs/demos/phase-7-m1.md` to `phase-7-m5.md`), and [demos/phase-7.md](demos/phase-7.md) is the end-to-end script. The plan below is as written before the build. What changed along the way:
+
+- **The stream carries only "changed", with no version number.** Clients re-read the session on every event; the version column stays for debugging but nothing depends on it.
+- **Presence is part of M4.** The session lists the people connected to the stream (`viewers`), which also fills in "who has not voted yet".
+- **Events are batched (100 ms) and the page throttles its reads (250 ms).** A load test with 30 people voting at once found the plan's design cost N x N reads per ticket and tripped the rate limit; the two fixes brought it down by about 10x (decision P84).
+- **Accepting does not use the ticket's ETag.** The latest decision wins (P82).
+- **Reordering uses buttons, not drag and drop.**
+- **Added in M6:** `gsd bench-live` (`make demo-bench-live`) and its place in CI and the release gate; demo seed data; Phase 7 smoke checks. Grooming-specific webhook events were not built.
+
 ## Context
 go-gsd has tickets with a nullable `points` field, sprints, RBAC and notifications, but no way to estimate collaboratively. FR-63 (planning poker, real-time, post-MVP) and D25 (WebSocket) are open. This phase adds grooming sessions: a facilitator queues tickets, participants preview them and vote with a Fibonacci deck, results are revealed with stats, and the agreed points are written to the ticket.
 
