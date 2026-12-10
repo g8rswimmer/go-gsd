@@ -44,6 +44,7 @@ export function ProjectLayout() {
       <nav className="subnav" aria-label="Project">
         <NavLink to={`/p/${p.key}`} end>Board</NavLink>
         <NavLink to={`/p/${p.key}/backlog`}>Backlog</NavLink>
+        <NavLink to={`/p/${p.key}/grooming`}>Grooming</NavLink>
         <NavLink to={`/p/${p.key}/tickets`}>All tickets</NavLink>
         <NavLink to={`/p/${p.key}/reports`}>Reports</NavLink>
       </nav>

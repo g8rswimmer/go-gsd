@@ -482,6 +482,65 @@ export interface ReminderResult {
   escalated: number;
 }
 
+export type QueueState = "pending" | "voting" | "revealed" | "accepted" | "skipped";
+/** The planning poker deck, in order; "?" (no estimate) is sent as unsure, not a number. */
+export const DECK = [1, 2, 3, 5, 8, 13];
+export interface GroomingSession {
+  id: number;
+  name: string;
+  state: "planned" | "active" | "closed";
+  facilitator: UserRef;
+  version: number;
+  ticket_count: number;
+  accepted_count: number;
+  skipped_count: number;
+  accepted_points: number;
+  created_at: string;
+  started_at: string | null;
+  closed_at: string | null;
+}
+export interface GroomingTicket {
+  key: string;
+  title: string;
+  type: TicketType;
+  description: string;
+  points: number | null;
+  state: QueueState;
+  position: number;
+  round: number;
+  final_points: number | null;
+}
+export interface GroomingVote {
+  user: UserRef;
+  value?: number;
+  unsure?: boolean;
+}
+export interface VoteStats {
+  count: number;
+  unsure: number;
+  average: number | null;
+  median: number | null;
+  low: number | null;
+  high: number | null;
+  spread: number | null;
+  consensus: boolean;
+  suggested: number | null;
+  distribution: Record<string, number>;
+}
+export interface GroomingRound {
+  ticket_key: string;
+  round: number;
+  state: "voting" | "revealed";
+  votes: GroomingVote[];
+  my_vote: GroomingVote | null;
+  stats: VoteStats | null;
+}
+export interface GroomingDetail extends GroomingSession {
+  tickets: GroomingTicket[];
+  current: GroomingRound | null;
+  viewers: UserRef[];
+}
+
 let onUnauthorized: () => void = () => {};
 export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn;
@@ -642,6 +701,26 @@ export const api = {
   updateChecklistItem: (key: string, id: number, patch: { text?: string; done?: boolean }) =>
     send<ChecklistItem>("PATCH", `/tickets/${key}/checklist/${id}`, patch),
   deleteChecklistItem: (key: string, id: number) => send<void>("DELETE", `/tickets/${key}/checklist/${id}`),
+
+  groomingSessions: (key: string) => items<GroomingSession>(`/projects/${key}/grooming-sessions`),
+  createGrooming: (key: string, name: string) => send<GroomingSession>("POST", `/projects/${key}/grooming-sessions`, { name }),
+  grooming: (id: number) => get<GroomingDetail>(`/grooming-sessions/${id}`),
+  renameGrooming: (id: number, name: string) => send<GroomingSession>("PATCH", `/grooming-sessions/${id}`, { name }),
+  deleteGrooming: (id: number) => send<void>("DELETE", `/grooming-sessions/${id}`),
+  startGrooming: (id: number) => send<GroomingSession>("POST", `/grooming-sessions/${id}/start`),
+  closeGrooming: (id: number) => send<GroomingSession>("POST", `/grooming-sessions/${id}/close`),
+  addGroomingTickets: (id: number, keys: string[]) => send<GroomingDetail>("POST", `/grooming-sessions/${id}/tickets`, { keys }),
+  removeGroomingTicket: (id: number, key: string) => send<void>("DELETE", `/grooming-sessions/${id}/tickets/${key}`),
+  moveGroomingTicket: (id: number, key: string, position: number) =>
+    send<GroomingDetail>("POST", `/grooming-sessions/${id}/tickets/${key}/move`, { position }),
+  openGroomingTicket: (id: number, key: string) => send<GroomingDetail>("POST", `/grooming-sessions/${id}/tickets/${key}/open`),
+  voteGrooming: (id: number, key: string, card: number | "?") =>
+    send<GroomingDetail>("PUT", `/grooming-sessions/${id}/tickets/${key}/vote`, card === "?" ? { unsure: true } : { points: card }),
+  revealGrooming: (id: number, key: string) => send<GroomingDetail>("POST", `/grooming-sessions/${id}/tickets/${key}/reveal`),
+  revoteGrooming: (id: number, key: string) => send<GroomingDetail>("POST", `/grooming-sessions/${id}/tickets/${key}/revote`),
+  acceptGrooming: (id: number, key: string, points: number) =>
+    send<GroomingDetail>("POST", `/grooming-sessions/${id}/tickets/${key}/accept`, { points }),
+  skipGrooming: (id: number, key: string) => send<GroomingDetail>("POST", `/grooming-sessions/${id}/tickets/${key}/skip`),
 };
 
 export const canEdit = (p: Project) => p.your_role !== "viewer";
@@ -653,6 +732,8 @@ export const canDelete = (p: Project) =>
 export const canConfigure = canDelete;
 /** Creating, starting, and completing sprints: maintainers and up (FR-54). */
 export const canManageSprints = canDelete;
+/** Running a grooming session (queue, reveal, accept): maintainers and up. Voting needs canEdit. */
+export const canManageGrooming = canDelete;
 export const canManage = (p: Project) => p.your_role === "admin" || p.your_role === "project_admin";
 
 /** Mirrors the server's rule: a move is allowed to a global target, along an explicit transition, or to the same status. */

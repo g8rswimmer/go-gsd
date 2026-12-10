@@ -20,7 +20,7 @@ if (!CHROME) throw new Error("Chrome not found: set CHROME to its path");
 const PAGES = [
   ["Projects", "/"], ["Board", "/p/GSD"], ["Backlog", "/p/GSD/backlog"], ["Ticket list", "/p/GSD/tickets"],
   ["Project reports", "/p/GSD/reports"], ["All reports", "/reports"], ["Ticket", "/t/GSD-3"], ["Notifications", "/notifications"],
-  ["Sprint board", "/p/WEB"], ["Planning", "/p/WEB/backlog"],
+  ["Sprint board", "/p/WEB"], ["Planning", "/p/WEB/backlog"], ["Grooming sessions", "/p/WEB/grooming"],
   ["Settings: access", "/p/GSD/settings/access"], ["Settings: workflow", "/p/GSD/settings/workflow"],
   ["Settings: board", "/p/GSD/settings/board"], ["Settings: components", "/p/GSD/settings/components"],
   ["Settings: templates", "/p/GSD/settings/templates"], ["Settings: integrations", "/p/GSD/settings/integrations"],
@@ -54,8 +54,26 @@ for (const scheme of ["dark", "light"]) {
     await page.type('input[type="password"]', "demo-password");
     await page.click('button[type="submit"]');
     await page.waitForFunction(() => document.querySelector("h1")?.textContent === "Projects");
-    for (const [name, path] of PAGES) {
-      await page.goto(BASE + path, { waitUntil: "networkidle0" });
+    // A running grooming session with one vote cast, so its page shows the deck and the voting state.
+    // It is left in place ("Accessibility audit" in WEB) and reused by later runs.
+    const sessionPath = await page.evaluate(async () => {
+      const call = (method, path, body) =>
+        fetch("/api/v1" + path, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+      const list = (await (await call("GET", "/projects/WEB/grooming-sessions")).json()).items;
+      let s = list.find((x) => x.name === "Accessibility audit");
+      if (!s) {
+        s = await (await call("POST", "/projects/WEB/grooming-sessions", { name: "Accessibility audit" })).json();
+        const keys = (await (await call("GET", "/projects/WEB/tickets")).json()).items.slice(0, 2).map((t) => t.key);
+        await call("POST", `/grooming-sessions/${s.id}/tickets`, { keys });
+        await call("POST", `/grooming-sessions/${s.id}/start`);
+        await call("POST", `/grooming-sessions/${s.id}/tickets/${keys[0]}/open`);
+        await call("PUT", `/grooming-sessions/${s.id}/tickets/${keys[0]}/vote`, { points: 5 });
+      }
+      return `/p/WEB/grooming/${s.id}`;
+    });
+    for (const [name, path] of [...PAGES, ["Grooming session", sessionPath]]) {
+      // A grooming session holds a live stream open, so the network never goes idle.
+      await page.goto(BASE + path, { waitUntil: path.includes("/grooming/") ? "domcontentloaded" : "networkidle0" });
       await new Promise((r) => setTimeout(r, 400));
       await audit(page, `${scheme} ${device}: ${name}`);
     }

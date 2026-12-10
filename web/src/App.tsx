@@ -5,6 +5,8 @@ import { NotificationBell } from "./components/NotificationBell";
 import { Login } from "./pages/Login";
 import { Backlog } from "./pages/Backlog";
 import { Board } from "./pages/Board";
+import { GroomingList } from "./pages/GroomingList";
+import { GroomingSessionPage } from "./pages/GroomingSessionPage";
 import { ProjectLayout } from "./pages/ProjectLayout";
 import { Projects } from "./pages/Projects";
 import { TicketList } from "./pages/TicketList";
@@ -65,6 +67,8 @@ function Shell() {
         <Route path="/p/:key" element={<ProjectLayout />}>
           <Route index element={<Board />} />
           <Route path="backlog" element={<Backlog />} />
+          <Route path="grooming" element={<GroomingList />} />
+          <Route path="grooming/:sessionID" element={<GroomingSessionPage />} />
           <Route path="tickets" element={<TicketList />} />
           <Route path="reports" element={<Reports scoped />} />
         </Route>
