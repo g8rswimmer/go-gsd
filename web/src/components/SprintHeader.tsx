@@ -51,6 +51,7 @@ export function SprintHeader({ sprint, project, onChanged }: { sprint: Sprint; p
         {timing && <span className={left !== null && left < 0 ? "due overdue" : "muted"}>{timing}</span>}
         <span className="spacer" />
         <Link to={`/p/${project.key}/backlog`} className="button">Plan the next sprint</Link>
+        <Link to={`/p/${project.key}/retros?sprint=${sprint.id}`} className="button">Retro</Link>
         {canManageSprints(project) && <button onClick={() => setCompleting(true)}>Complete sprint</button>}
       </div>
       {sprint.goal && <p className="prose">{sprint.goal}</p>}

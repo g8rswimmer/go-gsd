@@ -1378,6 +1378,115 @@ paths:
         "400": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+  /projects/{key}/retros:
+    get:
+      summary: The project's sprint retrospectives, newest first
+      parameters: [{ $ref: "#/components/parameters/ProjectKey" }]
+      responses:
+        "200":
+          description: Retros, each with its sprint
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Retro" }
+  /sprints/{sprintID}/retro:
+    post:
+      summary: Start the retrospective of a sprint that has begun, facilitated by the caller (maintainer). One per sprint.
+      parameters: [{ $ref: "#/components/parameters/SprintID" }]
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Retro" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+    get:
+      summary: The sprint's retrospective, or 404 if it has none
+      parameters: [{ $ref: "#/components/parameters/SprintID" }]
+      responses:
+        "200":
+          description: The retro
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Retro" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /retros/{retroID}:
+    get:
+      summary: A retrospective with its sprint
+      parameters: [{ $ref: "#/components/parameters/RetroID" }]
+      responses:
+        "200":
+          description: The retro
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Retro" }
+        "404": { $ref: "#/components/responses/Problem" }
+    delete:
+      summary: Delete a retrospective (maintainer)
+      parameters: [{ $ref: "#/components/parameters/RetroID" }]
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /retros/{retroID}/goal:
+    put:
+      summary: Record how the team judges the sprint goal (maintainer); a null result clears it. A closed retro cannot change.
+      parameters: [{ $ref: "#/components/parameters/RetroID" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                result: { type: string, enum: [met, partly, not], nullable: true }
+                note: { type: string, maxLength: 20000 }
+      responses:
+        "200":
+          description: The retro
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Retro" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /projects/{key}/retro-settings:
+    get:
+      summary: The project's retro settings (the defaults until changed)
+      parameters: [{ $ref: "#/components/parameters/ProjectKey" }]
+      responses:
+        "200":
+          description: The settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RetroSettings" }
+    put:
+      summary: Change the fields sent (maintainer); the rest stay as they were. Retros already started keep the vote budget they began with.
+      parameters: [{ $ref: "#/components/parameters/ProjectKey" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                action_due_days: { type: integer, minimum: 1, maximum: 90 }
+                dots_per_person: { type: integer, minimum: 1, maximum: 10 }
+                pulse_enabled: { type: boolean }
+      responses:
+        "200":
+          description: The settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RetroSettings" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
   /projects/{key}/epics:
     get:
       summary: Each epic with the progress of its children and their sub-tasks
@@ -2158,6 +2267,7 @@ components:
   parameters:
     TeamID: { name: teamID, in: path, required: true, schema: { type: integer, format: int64 } }
     UserID: { name: userID, in: path, required: true, schema: { type: integer, format: int64 } }
+    RetroID: { name: retroID, in: path, required: true, schema: { type: integer, format: int64 } }
     SessionID: { name: sessionID, in: path, required: true, schema: { type: integer, format: int64 } }
     ProjectKey: { name: key, in: path, required: true, schema: { type: string, example: GSD } }
     TicketKey: { name: ticketKey, in: path, required: true, schema: { type: string, example: GSD-42 } }
@@ -2466,6 +2576,26 @@ components:
         position: { type: integer }
         round: { type: integer }
         final_points: { type: integer, nullable: true }
+    RetroSettings:
+      type: object
+      properties:
+        action_due_days: { type: integer, description: An action item's due date is pre-filled this many days out }
+        dots_per_person: { type: integer, description: Votes each person may spend in a retro }
+        pulse_enabled: { type: boolean }
+    Retro:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        sprint: { $ref: "#/components/schemas/Sprint" }
+        state: { type: string, enum: [collecting, discussing, closed] }
+        facilitator: { $ref: "#/components/schemas/UserRef" }
+        version: { type: integer, format: int64, description: Bumped by every change }
+        dots_per_person: { type: integer }
+        goal_result: { type: string, enum: [met, partly, not], nullable: true }
+        goal_note: { type: string }
+        created_at: { type: string, format: date-time }
+        revealed_at: { type: string, format: date-time, nullable: true }
+        closed_at: { type: string, format: date-time, nullable: true }
     GroomingVote:
       type: object
       properties:

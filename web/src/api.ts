@@ -541,6 +541,31 @@ export interface GroomingDetail extends GroomingSession {
   viewers: UserRef[];
 }
 
+export type GoalResult = "met" | "partly" | "not";
+export const GOAL_RESULTS: { value: GoalResult; label: string }[] = [
+  { value: "met", label: "Met" },
+  { value: "partly", label: "Partly met" },
+  { value: "not", label: "Not met" },
+];
+export interface Retro {
+  id: number;
+  sprint: Sprint;
+  state: "collecting" | "discussing" | "closed";
+  facilitator: UserRef;
+  version: number;
+  dots_per_person: number;
+  goal_result: GoalResult | null;
+  goal_note: string;
+  created_at: string;
+  revealed_at: string | null;
+  closed_at: string | null;
+}
+export interface RetroSettings {
+  action_due_days: number;
+  dots_per_person: number;
+  pulse_enabled: boolean;
+}
+
 let onUnauthorized: () => void = () => {};
 export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn;
@@ -702,6 +727,13 @@ export const api = {
     send<ChecklistItem>("PATCH", `/tickets/${key}/checklist/${id}`, patch),
   deleteChecklistItem: (key: string, id: number) => send<void>("DELETE", `/tickets/${key}/checklist/${id}`),
 
+  retros: (key: string) => items<Retro>(`/projects/${key}/retros`),
+  retro: (id: number) => get<Retro>(`/retros/${id}`),
+  createRetro: (sprintId: number) => send<Retro>("POST", `/sprints/${sprintId}/retro`),
+  deleteRetro: (id: number) => send<void>("DELETE", `/retros/${id}`),
+  setRetroGoal: (id: number, result: GoalResult | null, note: string) => send<Retro>("PUT", `/retros/${id}/goal`, { result, note }),
+  retroSettings: (key: string) => get<RetroSettings>(`/projects/${key}/retro-settings`),
+  saveRetroSettings: (key: string, patch: Partial<RetroSettings>) => send<RetroSettings>("PUT", `/projects/${key}/retro-settings`, patch),
   groomingSessions: (key: string) => items<GroomingSession>(`/projects/${key}/grooming-sessions`),
   createGrooming: (key: string, name: string) => send<GroomingSession>("POST", `/projects/${key}/grooming-sessions`, { name }),
   grooming: (id: number) => get<GroomingDetail>(`/grooming-sessions/${id}`),
@@ -734,6 +766,8 @@ export const canConfigure = canDelete;
 export const canManageSprints = canDelete;
 /** Running a grooming session (queue, reveal, accept): maintainers and up. Voting needs canEdit. */
 export const canManageGrooming = canDelete;
+/** Running a sprint's retro (start, goal check, reveal, actions, close): maintainers and up. Writing and voting need canEdit. */
+export const canManageRetro = canDelete;
 export const canManage = (p: Project) => p.your_role === "admin" || p.your_role === "project_admin";
 
 /** Mirrors the server's rule: a move is allowed to a global target, along an explicit transition, or to the same status. */

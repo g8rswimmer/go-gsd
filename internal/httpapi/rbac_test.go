@@ -90,6 +90,11 @@ var accessRules = map[string]rule{
 	"PUT /boards/{boardID}/cycle-time-statuses":                      {level: lvMaintainer},
 	"POST /projects/{key}/sprints":                                   {level: lvMaintainer},
 	"GET /grooming-sessions/{sessionID}/events":                      {level: lvAnyone, stream: true},
+	"POST /sprints/{sprintID}/retro":                                 {level: lvMaintainer},
+	"GET /sprints/{sprintID}/retro":                                  {level: lvAnyone, missing: true},
+	"DELETE /retros/{retroID}":                                       {level: lvMaintainer},
+	"PUT /retros/{retroID}/goal":                                     {level: lvMaintainer},
+	"PUT /projects/{key}/retro-settings":                             {level: lvMaintainer},
 	"POST /projects/{key}/grooming-sessions":                         {level: lvMaintainer},
 	"PATCH /grooming-sessions/{sessionID}":                           {level: lvMaintainer},
 	"DELETE /grooming-sessions/{sessionID}":                          {level: lvMaintainer},
@@ -192,6 +197,9 @@ func (e *env) rbacFixture(t *testing.T, admin *client, n int, people map[string]
 	}
 	boards := parse[items[domain.Board]](t, admin.must(http.StatusOK, "GET", base+"/boards", nil)).Items
 	sprint := parse[domain.Sprint](t, admin.must(http.StatusCreated, "POST", base+"/sprints", map[string]any{"name": "S"}))
+	rs := admin.newSprint(key, "RS")
+	admin.must(http.StatusOK, "POST", fmt.Sprintf("/api/v1/sprints/%d/start", rs.ID), map[string]any{"ends_on": inDays(7)})
+	retro := parse[domain.Retro](t, admin.must(http.StatusCreated, "POST", fmt.Sprintf("/api/v1/sprints/%d/retro", rs.ID), nil))
 	groom := admin.newGrooming(key, "G")
 	admin.must(http.StatusOK, "POST", fmt.Sprintf("/api/v1/grooming-sessions/%d/tickets", groom.ID), map[string]any{"keys": []string{tk.Key}})
 	comp := parse[domain.Component](t, admin.must(http.StatusCreated, "POST", base+"/components", map[string]any{"name": "C"}))
@@ -215,7 +223,7 @@ func (e *env) rbacFixture(t *testing.T, admin *client, n int, people map[string]
 		"boardID": fmt.Sprint(boards[0].ID), "sprintID": fmt.Sprint(sprint.ID), "statusID": fmt.Sprint(statusID),
 		"componentID": fmt.Sprint(comp.ID), "filterID": fmt.Sprint(filters[0].ID), "tokenID": fmt.Sprint(tok.ID),
 		"webhookID": fmt.Sprint(hook.ID), "deliveryID": fmt.Sprint(deliveries[0].ID), "notificationID": "1",
-		"itemID": fmt.Sprint(item.ID), "type": "bug", "sessionID": fmt.Sprint(groom.ID),
+		"itemID": fmt.Sprint(item.ID), "type": "bug", "sessionID": fmt.Sprint(groom.ID), "retroID": fmt.Sprint(retro.ID),
 	}}
 }
 

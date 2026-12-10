@@ -86,6 +86,8 @@ jobs:
         run: |
           make demo-grooming
           make demo-grooming-ui
+          make demo-retro
+          make demo-retro-ui
       - name: Accessibility audit
         run: make a11y
       # The 200 ms target at 30 people needs 4 or more CPUs. A CI runner has about 2 slow shared ones

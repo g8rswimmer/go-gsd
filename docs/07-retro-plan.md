@@ -2,7 +2,10 @@
 
 ## Status
 
-Plan only; nothing is built. Written after Phase 7 (grooming, tag `demo-phase-7`). All decisions are confirmed, including the nine defaults at the end under "Confirmed decisions". The plan is ready to build from M1.
+Milestone 1 is built (the retro shell: migration `00014_retro`, create, list, delete, goal check, retro settings, and the screens). Later milestones are not. Written after Phase 7 (grooming, tag `demo-phase-7`). All decisions are confirmed, including the nine defaults at the end under "Confirmed decisions". Changes from the plan as it is built:
+
+- **One migration per milestone**, not one for the phase (P96). `00014_retro` holds the retro and the project settings; cards, votes, the pulse, and actions get their own migrations in M3 and M4.
+- **The retro page has no step tabs in M1.** With only the overview and the goal check built, tabs would be a single tab; they arrive with M2.
 
 ## Context
 
