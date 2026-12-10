@@ -560,6 +560,86 @@ export interface Retro {
   revealed_at: string | null;
   closed_at: string | null;
 }
+export interface Amount {
+  count: number;
+  points: number;
+}
+export interface Ratio {
+  points: number | null;
+  count: number | null;
+}
+export interface RetroTicket {
+  key: string;
+  title: string;
+  type: string;
+  status: string;
+  status_category: Category;
+  assignee: string;
+  points: number | null;
+  group: "committed" | "added" | "removed";
+  completed: boolean;
+  added_at: string | null;
+  removed_at: string | null;
+  days_in_status: number | null;
+  carried: number;
+  destination: string;
+}
+export interface RetroLane {
+  status: string;
+  category: Category;
+  visits: number;
+  total_days: number;
+  avg_days: number;
+  bottleneck: boolean;
+  share: number;
+}
+export interface RetroPerson {
+  assignee_id: number | null;
+  name: string;
+  done_count: number;
+  done_points: number;
+  open_count: number;
+  open_points: number;
+  unestimated: number;
+}
+export interface RetroTrendRow {
+  sprint_id: number;
+  name: string;
+  say_do: number | null;
+  carry_over: number | null;
+  scope_added: number | null;
+  velocity: number;
+}
+export interface RetroData {
+  sprint: Sprint;
+  frozen: boolean;
+  generated_at: string;
+  figures: Record<"committed" | "delivered_committed" | "added" | "removed" | "completed" | "not_completed", Amount>;
+  say_do: Ratio;
+  carry_over: Ratio;
+  scope_added: Ratio;
+  scope: {
+    added: Amount;
+    removed: Amount;
+    net_reestimate: number;
+    added_percent: number | null;
+    timeline: { date: string; added: number; added_points: number; removed: number; removed_points: number }[];
+  };
+  velocity: { completed: number; trailing_average: number; sprints: number };
+  tickets: RetroTicket[];
+  unestimated: string[];
+  progress: { committed: number; days: SprintDay[] };
+  lanes: RetroLane[];
+  cycle: {
+    summary: { count: number; mean: number; median: number; p85: number; min: number; max: number };
+    slowest: { key: string; title: string; type: string; days: number }[];
+    excluded: number;
+  };
+  flow: { dates: string[]; series: { status: string; category: Category; counts: number[] }[] };
+  workload: RetroPerson[];
+  mix: { done: { type: string; count: number; points: number }[]; bugs_created: number; bugs_done: number };
+  trend: RetroTrendRow[];
+}
 export interface RetroSettings {
   action_due_days: number;
   dots_per_person: number;
@@ -732,6 +812,7 @@ export const api = {
   createRetro: (sprintId: number) => send<Retro>("POST", `/sprints/${sprintId}/retro`),
   deleteRetro: (id: number) => send<void>("DELETE", `/retros/${id}`),
   setRetroGoal: (id: number, result: GoalResult | null, note: string) => send<Retro>("PUT", `/retros/${id}/goal`, { result, note }),
+  retroData: (id: number) => get<RetroData>(`/retros/${id}/data`),
   retroSettings: (key: string) => get<RetroSettings>(`/projects/${key}/retro-settings`),
   saveRetroSettings: (key: string, patch: Partial<RetroSettings>) => send<RetroSettings>("PUT", `/projects/${key}/retro-settings`, patch),
   groomingSessions: (key: string) => items<GroomingSession>(`/projects/${key}/grooming-sessions`),

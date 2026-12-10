@@ -3,6 +3,7 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/g8rswimmer/go-gsd/internal/auth"
 	"github.com/g8rswimmer/go-gsd/internal/domain"
@@ -76,6 +77,21 @@ func (s *Server) loadRetro(w http.ResponseWriter, r *http.Request) (domain.Retro
 		return t, domain.Project{}, false
 	}
 	return t, domain.Project{ID: projectID, Key: key}, true
+}
+
+// retroData is the sprint data step: the sprint's tickets and numbers, computed
+// now while the retro is open and as the team saw them once it is closed.
+func (s *Server) retroData(w http.ResponseWriter, r *http.Request) {
+	t, _, ok := s.loadRetro(w, r)
+	if !ok {
+		return
+	}
+	d, err := s.Store.RetroData(r.Context(), s.OrgID, t.ID, time.Now().UTC())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
 }
 
 func (s *Server) getRetro(w http.ResponseWriter, r *http.Request) {

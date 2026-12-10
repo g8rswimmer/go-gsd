@@ -35,6 +35,7 @@ jobs:
           make demo-grooming
           make demo-grooming-ui
           make demo-retro
+          make demo-retro-data
           make demo-retro-ui
           make a11y
           make demo-load

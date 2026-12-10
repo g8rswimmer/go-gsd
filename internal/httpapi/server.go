@@ -179,6 +179,7 @@ func New(d Deps) http.Handler {
 			r.Get("/retros/{retroID}", s.getRetro)
 			r.Delete("/retros/{retroID}", s.deleteRetro)
 			r.Put("/retros/{retroID}/goal", s.setRetroGoal)
+			r.Get("/retros/{retroID}/data", s.retroData)
 			r.Get("/projects/{key}/retro-settings", s.getRetroSettings)
 			r.Put("/projects/{key}/retro-settings", s.putRetroSettings)
 			r.Get("/grooming-sessions/{sessionID}", s.getGroomingSession)

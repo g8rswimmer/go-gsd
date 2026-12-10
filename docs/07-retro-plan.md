@@ -2,10 +2,13 @@
 
 ## Status
 
-Milestone 1 is built (the retro shell: migration `00014_retro`, create, list, delete, goal check, retro settings, and the screens). Later milestones are not. Written after Phase 7 (grooming, tag `demo-phase-7`). All decisions are confirmed, including the nine defaults at the end under "Confirmed decisions". Changes from the plan as it is built:
+Milestones 1 and 2 are built (M1, the retro shell: migration `00014_retro`, create, list, delete, goal check, retro settings, and the screens; M2, the sprint data: `GET /retros/{id}/data`, `internal/metrics/sprint.go`, the Sprint data step). Later milestones are not. Written after Phase 7 (grooming, tag `demo-phase-7`). All decisions are confirmed, including the nine defaults at the end under "Confirmed decisions". Changes from the plan as it is built:
 
 - **One migration per milestone**, not one for the phase (P96). `00014_retro` holds the retro and the project settings; cards, votes, the pulse, and actions get their own migrations in M3 and M4.
-- **The retro page has no step tabs in M1.** With only the overview and the goal check built, tabs would be a single tab; they arrive with M2.
+- **The retro page has no step tabs in M1.** With only the overview and the goal check built, tabs would be a single tab; they arrive with M2, which has two: **Sprint data** and **Sprint goal**. The goal check moves to its own tab until the Write step exists (M3), where the plan puts it.
+- **M2 has no migration and does not freeze the data yet.** `retros.metrics` already exists from M1. `GET /retros/{id}/data` returns it when set and otherwise works the numbers out; M4 writes it at close. The response is not cached: it is computed from one sprint's tickets (see the measurement in the M2 pull request).
+- **Removed tickets are left out of time in lane, cycle time, and cumulative flow** (their time after leaving is not the sprint's), but they are listed and counted as removed.
+- **The trend is built from one query per project** (closed sprints' frozen snapshots), so it costs the same whether the project has 6 or 26 closed sprints.
 
 ## Context
 
