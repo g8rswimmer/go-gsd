@@ -22,6 +22,9 @@ const (
 	// PermGroomManage: create and run grooming sessions - manage the queue,
 	// reveal, and accept points (maintainers and up). Voting needs PermTicketWrite.
 	PermGroomManage
+	// PermRetroManage: create and run a sprint's retrospective (maintainers and up).
+	// Writing cards, voting, and the pulse need PermTicketWrite.
+	PermRetroManage
 )
 
 // minRole is the lowest project role granting each permission.
@@ -32,6 +35,7 @@ var minRole = map[Permission]domain.ProjectRole{
 	PermConfigure:     domain.ProjectMaintainer,
 	PermSprintManage:  domain.ProjectMaintainer,
 	PermGroomManage:   domain.ProjectMaintainer,
+	PermRetroManage:   domain.ProjectMaintainer,
 }
 
 var roleRank = map[domain.ProjectRole]int{

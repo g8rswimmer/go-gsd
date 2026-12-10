@@ -166,6 +166,21 @@ Defaults chosen where the requirements were silent. Reverse any you disagree wit
 | P85 | Live updates are held in the server's memory (a single instance). "Who is here" means people with a stream open. Several instances would need a shared channel such as Postgres LISTEN/NOTIFY. | operability |
 | P86 | The demo's grooming data accepts the points the tickets already carry, so the backlog and sprint totals the earlier demos describe do not change. | demo |
 
+## Phase 8 implementation decisions (please review)
+
+| # | Decision | Where |
+|---|----------|-------|
+| P87 | A retro is a live session plus asynchronous cards: people can add cards before and during the meeting, a facilitator runs it, and the page updates live (the Phase 7 pattern). | FR-69, FR-71, FR-77 |
+| P88 | Cards are hidden from everyone but their author until the facilitator reveals them, then shown with their authors; each person spends a budget of dots (default 3, per project, any split). | FR-71 |
+| P89 | **Action items are real tickets** (type `task`, label `retro`), linked to the retro and a card, so they show on the board and backlog, can be pulled into the next sprint, and reuse reminders and overdue escalation. An action needs an assignee; only the facilitator creates actions; a soft warning appears beyond three per retro. | FR-72 |
+| P90 | The action SLA is a per-project setting: actions are due in N days (default 14, 1 to 90), pre-filled and editable for each action. | FR-72 |
+| P91 | A retro can be started for any sprint that has begun. Its numbers are live while the sprint runs and frozen into the retro when it closes, so they stay as the team saw them if tickets change or are deleted. | FR-69, FR-70 |
+| P92 | Time in lane and cycle time cover only the sprint's own tickets, over the sprint's window. | FR-70 |
+| P93 | Everyone signed in can read retros; contributors write cards, vote, and give a pulse; maintainers and up facilitate (`PermRetroManage`). | FR-65, FR-69 |
+| P94 | The pulse is stored with the person (so each can change their score) but never returned or shown per person, and the aggregate appears only with three or more answers. This hides individuals from the screens and API, not from someone reading the database. | FR-75 |
+| P95 | One retro per sprint; a retro that has action items cannot be deleted; a closed retro is read-only with no reopen; the columns are fixed to keep, stop, and start, as a constrained value so other formats can be added later. | FR-69, FR-71 |
+| P96 | Each milestone adds its own migration (`00014_retro` for the retro and settings, later ones for cards, votes, pulse, and actions) rather than one migration for the phase, so each pull request stands alone and reverses cleanly. | operability |
+
 ## Open
 
 None. All questions are resolved; the next step is review and commit.

@@ -96,6 +96,12 @@ Planning poker sessions with live voting over Server-Sent Events (FR-63). Design
 - **Exit:** a facilitator can run a session, participants vote live without seeing each other's cards, and the agreed points land on the tickets; the access, accessibility, smoke, and live-stream checks pass
 - **Demo artifact:** `demo-phase-7` build and `docs/demos/phase-7.md` (with `docs/demos/phase-7-m1.md` to `phase-7-m5.md` for each milestone); the tag is created at the gate, after someone other than the author runs the demo
 
+## Phase 8 - Sprint retrospective (post-v0.1.0)
+Look back on a sprint: the numbers, keep/stop/start cards, owned and dated action items that are tickets, and a review of last retro's actions (FR-69 to FR-77). Design and decisions: [07-retro-plan.md](07-retro-plan.md). Six milestones, one pull request each, each with working screens and its own demo:
+- M1: the retro shell (create, list, goal check, settings). M2: the sprint data. M3: cards, reveal, and voting (with the pulse). M4: actions and follow-through. M5: live updates. M6: trends, seed data, hardening, and release.
+- **Exit:** a facilitator can run a retro for a sprint: review the numbers, collect and reveal cards, vote, create owned and dated actions, and close; the next retro opens with those actions' outcomes; the access, accessibility, smoke, and live checks pass
+- **Demo artifact:** `demo-phase-8` build and `docs/demos/phase-8.md` (with `docs/demos/phase-8-m1.md` onward for each milestone); the tag is created at the gate, after someone other than the author runs the demo
+
 **Total: about 12 weeks** for the full MVP. The Jira and Meta additions add scope to Phases 2 to 5; if the estimate grows beyond about 14 weeks, cut P1 items in this order: FR-47 (auto-close) and FR-42 (intake API) first, as you directed, then FR-48, 49, 50, 58, 59. P0 items stay. If time is tight, Phase 5 can slip to v0.2 without breaking the other success criteria (only #4 depends on it).
 
 ## Milestones

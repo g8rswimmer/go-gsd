@@ -40,6 +40,7 @@ export function SettingsLayout() {
               <NavLink to={`${base}/settings/board`}>Board</NavLink>
               <NavLink to={`${base}/settings/components`}>Components</NavLink>
               <NavLink to={`${base}/settings/templates`}>Templates</NavLink>
+              <NavLink to={`${base}/settings/retros`}>Retros</NavLink>
               <NavLink to={`${base}/settings/integrations`}>Integrations</NavLink>
             </nav>
           )}

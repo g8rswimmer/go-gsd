@@ -20,7 +20,7 @@ if (!CHROME) throw new Error("Chrome not found: set CHROME to its path");
 const PAGES = [
   ["Projects", "/"], ["Board", "/p/GSD"], ["Backlog", "/p/GSD/backlog"], ["Ticket list", "/p/GSD/tickets"],
   ["Project reports", "/p/GSD/reports"], ["All reports", "/reports"], ["Ticket", "/t/GSD-3"], ["Notifications", "/notifications"],
-  ["Sprint board", "/p/WEB"], ["Planning", "/p/WEB/backlog"], ["Grooming sessions", "/p/WEB/grooming"],
+  ["Sprint board", "/p/WEB"], ["Planning", "/p/WEB/backlog"], ["Grooming sessions", "/p/WEB/grooming"], ["Retros", "/p/APP/retros"], ["Retro settings", "/p/APP/settings/retros"],
   ["Settings: access", "/p/GSD/settings/access"], ["Settings: workflow", "/p/GSD/settings/workflow"],
   ["Settings: board", "/p/GSD/settings/board"], ["Settings: components", "/p/GSD/settings/components"],
   ["Settings: templates", "/p/GSD/settings/templates"], ["Settings: integrations", "/p/GSD/settings/integrations"],
@@ -71,9 +71,17 @@ for (const scheme of ["dark", "light"]) {
       }
       // The demo data's closed session (history, a second round, a skipped ticket), if it was seeded.
       const app = (await (await call("GET", "/projects/APP/grooming-sessions")).json()).items.find((x) => x.name === "Sprint 2 grooming");
-      return { active: `/p/WEB/grooming/${s.id}`, closed: app ? `/p/APP/grooming/${app.id}` : null };
+      // A retro for the demo's closed Sprint 1, left in place like the grooming session above.
+      let retro = null;
+      const sprint1 = (await (await call("GET", "/projects/APP/sprints")).json()).items.find((x) => x.name === "Sprint 1");
+      if (sprint1) {
+        await call("POST", `/sprints/${sprint1.id}/retro`); // 409 if it already exists
+        const r = await call("GET", `/sprints/${sprint1.id}/retro`);
+        if (r.ok) retro = `/p/APP/retros/${(await r.json()).id}`;
+      }
+      return { active: `/p/WEB/grooming/${s.id}`, closed: app ? `/p/APP/grooming/${app.id}` : null, retro };
     });
-    const sessionPages = [["Grooming session", sessionPath.active], ...(sessionPath.closed ? [["Grooming session (closed)", sessionPath.closed]] : [])];
+    const sessionPages = [["Grooming session", sessionPath.active], ...(sessionPath.closed ? [["Grooming session (closed)", sessionPath.closed]] : []), ...(sessionPath.retro ? [["Retro", sessionPath.retro]] : [])];
     for (const [name, path] of [...PAGES, ...sessionPages]) {
       // A grooming session holds a live stream open, so the network never goes idle.
       await page.goto(BASE + path, { waitUntil: path.includes("/grooming/") ? "domcontentloaded" : "networkidle0" });

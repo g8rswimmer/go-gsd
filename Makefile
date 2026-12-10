@@ -1,4 +1,4 @@
-.PHONY: build test test-integration lint vet web run db-up db-down demo demo-seed demo-smoke demo-grooming demo-grooming-ui demo-load demo-bench demo-bench-live a11y demo-replay demo-receiver demo-down ci
+.PHONY: build test test-integration lint vet web run db-up db-down demo demo-seed demo-smoke demo-grooming demo-grooming-ui demo-retro demo-retro-ui demo-load demo-bench demo-bench-live a11y demo-replay demo-receiver demo-down ci
 
 VERSION ?= dev
 DEMO_COMPOSE := docker compose -f deploy/demo/compose.yml
@@ -46,6 +46,14 @@ demo-smoke:
 
 demo-grooming:
 	./scripts/demo-grooming.sh
+
+# Sprint retrospectives through the API (the web screens are in docs/demos/phase-8-m1.md).
+demo-retro:
+	./scripts/demo-retro.sh
+
+# The retro screens in real Chrome as two people (needs Chrome; see scripts/a11y).
+demo-retro-ui:
+	cd scripts/a11y && npm ci --silent && node retro-flow.mjs
 
 # The same flow through the web UI in real Chrome, as two people at once (needs Chrome; see scripts/a11y).
 demo-grooming-ui:

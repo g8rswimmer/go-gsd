@@ -34,6 +34,8 @@ jobs:
           make demo-smoke
           make demo-grooming
           make demo-grooming-ui
+          make demo-retro
+          make demo-retro-ui
           make a11y
           make demo-load
           # 10 people on a slow 2-CPU runner, held to a coarse limit that catches a real regression;

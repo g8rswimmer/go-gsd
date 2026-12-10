@@ -7,6 +7,9 @@ import { Backlog } from "./pages/Backlog";
 import { Board } from "./pages/Board";
 import { GroomingList } from "./pages/GroomingList";
 import { GroomingSessionPage } from "./pages/GroomingSessionPage";
+import { RetroList } from "./pages/RetroList";
+import { RetroPage } from "./pages/RetroPage";
+import { RetroSection } from "./pages/settings/RetroSection";
 import { ProjectLayout } from "./pages/ProjectLayout";
 import { Projects } from "./pages/Projects";
 import { TicketList } from "./pages/TicketList";
@@ -69,6 +72,8 @@ function Shell() {
           <Route path="backlog" element={<Backlog />} />
           <Route path="grooming" element={<GroomingList />} />
           <Route path="grooming/:sessionID" element={<GroomingSessionPage />} />
+          <Route path="retros" element={<RetroList />} />
+          <Route path="retros/:retroID" element={<RetroPage />} />
           <Route path="tickets" element={<TicketList />} />
           <Route path="reports" element={<Reports scoped />} />
         </Route>
@@ -83,6 +88,7 @@ function Shell() {
           <Route path="board" element={<BoardSection />} />
           <Route path="components" element={<ComponentsSection />} />
           <Route path="templates" element={<TemplatesSection />} />
+          <Route path="retros" element={<RetroSection />} />
           <Route path="integrations" element={<IntegrationsSection />} />
         </Route>
         <Route path="/t/:key" element={<TicketPage />} />
