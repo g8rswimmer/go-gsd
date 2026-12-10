@@ -59,7 +59,17 @@ try {
   await shot(bob, "2-retro");
   const url = bob.url();
 
-  await bob.click('input[name="goal"][type="radio"]:nth-of-type(1)').catch(() => {});
+  // The Sprint data step opens first, with the numbers worked out for Sprint 1.
+  await waitText(bob, "Say/do ratio");
+  const data = await text(bob);
+  must(data.includes("Not completed (2)") && data.includes("Completed (4)"), "the data step lists 4 completed and 2 not completed tickets");
+  must(data.includes("New work that came in (1)"), "it shows the one ticket that came in late");
+  must(/Sprint 2/.test(data), "the unfinished tickets say they went to Sprint 2");
+  must(data.includes("Bottleneck"), "the time-in-lane table flags the bottleneck");
+  must(await bob.$$eval("svg[role=img], svg[aria-label]", (n) => n.length) >= 3, "the charts are drawn");
+  await shot(bob, "2b-data");
+  await bob.click("button[role=tab]::-p-text(Sprint goal)");
+
   const radios = await bob.$$('input[name="goal"]');
   await radios[1].click(); // partly met
   await bob.type("textarea", "Onboarding slipped to the next sprint");
@@ -69,6 +79,9 @@ try {
 
   carol = await person("carol@demo.test");
   await carol.goto(url, { waitUntil: "networkidle0" });
+  await waitText(carol, "Say/do ratio");
+  must((await text(carol)).includes("Not completed (2)"), "Carol sees the same sprint data");
+  await carol.click("button[role=tab]::-p-text(Sprint goal)");
   await waitText(carol, "Partly met");
   const ct = await text(carol);
   must(ct.includes("Onboarding slipped"), "Carol sees the goal check and its note");

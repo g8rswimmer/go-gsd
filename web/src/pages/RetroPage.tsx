@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { GOAL_RESULTS, api, canManageRetro, type GoalResult, type Retro } from "../api";
+import { RetroDataStep } from "../components/RetroData";
 import { ScopeSummary, sprintDates } from "../components/SprintHeader";
 import { useProjectCtx } from "../project";
-import { ErrorNote, Field, errorMessage, fmtTime, useLoad } from "../ui";
+import { ErrorNote, Field, Tabs, errorMessage, fmtTime, useLoad } from "../ui";
 import { RetroStateBadge, goalLabel } from "./RetroList";
 
 const plural = (n: number, one: string) => `${n} ${n === 1 ? one : one + "s"}`;
@@ -65,13 +66,15 @@ export function RetroPage() {
           )}
         </p>
         <ScopeSummary scope={sp.scope} />
-        <p className="muted small">
-          The full numbers (burndown, time in each lane, carry-over, and more) arrive with the next release of retros; the
-          <Link to={`/p/${project.key}/reports?sprint=${sp.id}`}> sprint report</Link> has the current ones.
-        </p>
       </div>
 
-      <GoalCheck retro={r} manage={manage} onSaved={retro.reload} />
+      <Tabs
+        label="Retro steps"
+        tabs={[
+          { id: "data", label: "Sprint data", panel: <RetroDataStep retroId={r.id} version={r.version} /> },
+          { id: "goal", label: "Sprint goal", panel: <GoalCheck retro={r} manage={manage} onSaved={retro.reload} /> },
+        ]}
+      />
     </section>
   );
 }

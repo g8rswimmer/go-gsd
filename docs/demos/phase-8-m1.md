@@ -37,7 +37,7 @@ Use two browser profiles, or a normal and a private window, so two people are si
 |---|------|----------|
 | 1 | As Bob, open **Mobile App**, then the **Retros** tab | "Retrospectives" with "No retrospectives yet" and a **Start a retro for** picker listing the sprints that have begun (Sprint 1, which is closed). Sprint 2 is planned, so it is not offered |
 | 2 | Click **Start retro** | You land on **Retro: Sprint 1**, state **Collecting**, facilitator Bob. The sprint box shows its goal and numbers: committed 20 points (5 tickets), completed 13 points (4 tickets), and the scope-change banner (1 ticket added, 1 re-estimated) |
-| 3 | In **Sprint goal check**, pick **Partly met**, type a note, **Save goal check** | "Saved". Reload: the answer and note are still there. **Clear** removes the answer |
+| 3 | Open the **Sprint goal** tab (added in M2; in M1 it is on the page itself). In **Sprint goal check**, pick **Partly met**, type a note, **Save goal check** | "Saved". Reload: the answer and note are still there. **Clear** removes the answer |
 | 4 | As Carol, open the same retro (copy the address) | She reads the goal check and its note, but has no **Save goal check**, no **Delete retro**, and no Start retro on the Retros tab |
 | 5 | As Dave | The same read-only view |
 | 6 | As Bob, open **Settings**, then **Retros** | Three settings: action items due in **14** days, **3** votes per person, the pulse on. Everyone with a project role can see them |
@@ -78,7 +78,7 @@ The Pass column is filled in when someone other than the author runs the demo.
 
 ## Known limitations
 
-- **No cards, voting, or actions yet** (M3 and M4), and the full sprint data (burndown, time in each lane, carry-over) is M2. The page links to the existing sprint report for the current numbers.
+- **No cards, voting, or actions yet** (M3 and M4). The full sprint data (burndown, time in each lane, carry-over) is M2; until then the page links to the existing sprint report.
 - **No live updates yet** (M5): reload to see another person's change.
 - **A retro is never closed in this milestone**; closing arrives with the actions in M4. Until then the goal check can always be changed.
 - **The demo seed has no retro data**; it is added with the release milestone (M6).

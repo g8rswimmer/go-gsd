@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/g8rswimmer/go-gsd/internal/domain"
+	"github.com/g8rswimmer/go-gsd/internal/store"
 )
 
 func (c *client) newRetro(sprintID int64) domain.Retro {
@@ -119,4 +120,123 @@ func TestRetroForAClosedSprintAndSettings(t *testing.T) {
 	if again := admin.retro(r.ID); again.DotsPerPerson != 5 {
 		t.Fatalf("started retro's dots changed to %d", again.DotsPerPerson)
 	}
+}
+
+func (c *client) retroData(id int64) store.RetroData {
+	c.t.Helper()
+	return parse[store.RetroData](c.t, c.must(http.StatusOK, "GET", fmt.Sprintf("/api/v1/retros/%d/data", id), nil))
+}
+
+// TestRetroDataOfAClosedSprint works the numbers out by hand: a sprint that
+// committed A 5, B 3, C 8 and D 2 points; re-estimated B to 5; lost D; gained E
+// (3 points) and F (no estimate); finished A, B and E; and carried C and F on.
+func TestRetroDataOfAClosedSprint(t *testing.T) {
+	e := newEnv(t)
+	admin := e.login("admin@example.com", domain.RoleAdmin)
+	admin.createScrumProject("RDT")
+	viewer := e.login("viewer@example.com", domain.RoleMember)
+	sts := admin.statuses("RDT")
+	mk := func(title, typ string, points any) domain.Ticket {
+		return admin.createTicket("RDT", map[string]any{"title": title, "type": typ, "points": points})
+	}
+	a, b, c, d := mk("A", "story", 5), mk("B", "bug", 3), mk("C", "story", 8), mk("D", "story", 2)
+	sp := admin.newSprint("RDT", "Sprint one")
+	for _, k := range []string{a.Key, b.Key, c.Key, d.Key} {
+		admin.place(k, map[string]any{"sprint_id": sp.ID})
+	}
+	admin.startSprint(sp.ID, inDays(7))
+	admin.moveTo(a.Key, "In Progress", sts)
+	admin.must(http.StatusOK, "PATCH", "/api/v1/tickets/"+b.Key, map[string]any{"points": 5})
+	admin.place(d.Key, map[string]any{"sprint_id": nil}) // removed
+	ee, f := mk("E", "bug", 3), mk("F", "task", nil)
+	admin.place(ee.Key, map[string]any{"sprint_id": sp.ID}) // added
+	admin.place(f.Key, map[string]any{"sprint_id": sp.ID})
+	admin.moveTo(a.Key, "Done", sts)
+	admin.moveTo(b.Key, "Done", sts)
+	admin.moveTo(ee.Key, "Done", sts)
+
+	// While the sprint runs the numbers are live.
+	r := admin.newRetro(sp.ID)
+	live := admin.retroData(r.ID)
+	if live.Frozen || live.Figures.Completed.Count != 3 || live.Figures.NotCompleted.Count != 2 {
+		t.Fatalf("live data = %+v", live.Figures)
+	}
+	if live.Velocity.Completed != 13 || live.Velocity.Sprints != 0 {
+		t.Errorf("a first sprint has no history: %+v", live.Velocity)
+	}
+
+	admin.must(http.StatusOK, "POST", fmt.Sprintf("/api/v1/sprints/%d/complete", sp.ID), map[string]any{"destination": "backlog"})
+	data := viewer.retroData(r.ID) // everyone signed in can read it
+	f0 := data.Figures
+	if f0.Committed.Count != 4 || f0.Committed.Points != 18 || f0.DeliveredCommitted.Points != 8 || f0.DeliveredCommitted.Count != 2 {
+		t.Errorf("commitment = %+v delivered %+v", f0.Committed, f0.DeliveredCommitted)
+	}
+	if f0.Added.Count != 2 || f0.Added.Points != 3 || f0.Removed.Count != 1 || f0.Removed.Points != 2 ||
+		f0.Completed.Points != 13 || f0.NotCompleted.Points != 8 || f0.NotCompleted.Count != 2 {
+		t.Errorf("figures = %+v", f0)
+	}
+	if got := data.SayDo.Points; got == nil || *got != 0.44 {
+		t.Errorf("say/do = %v, want 0.44 (8 of 18)", got)
+	}
+	if got := data.CarryOver.Points; got == nil || *got != 0.38 {
+		t.Errorf("carry-over = %v, want 0.38 (8 of 21)", got)
+	}
+	if data.Scope.NetReestimate != 2 || data.Scope.Added.Count != 2 || len(data.Scope.Timeline) != 1 {
+		t.Errorf("scope = %+v", data.Scope)
+	}
+	if len(data.Unestimated) != 1 || data.Unestimated[0] != f.Key {
+		t.Errorf("unestimated = %v", data.Unestimated)
+	}
+
+	// The lists: unfinished work says how often it has been carried and where it went.
+	rows := map[string]struct {
+		group, dest string
+		carried     int
+		done        bool
+	}{}
+	for _, tk := range data.Tickets {
+		rows[tk.Key] = struct {
+			group, dest string
+			carried     int
+			done        bool
+		}{tk.Group, tk.Destination, tk.Carried, tk.Completed}
+	}
+	if len(rows) != 6 || rows[a.Key].group != "committed" || !rows[a.Key].done || rows[d.Key].group != "removed" || rows[f.Key].group != "added" {
+		t.Errorf("rows = %+v", rows)
+	}
+	if rows[c.Key].carried != 1 || rows[c.Key].dest != "Backlog" || rows[f.Key].carried != 1 || rows[a.Key].carried != 0 {
+		t.Errorf("carried = %+v", rows)
+	}
+
+	// The other views are about this sprint's own tickets.
+	if len(data.Workload) == 0 || data.Mix.BugsDone != 2 || len(data.Lanes) == 0 || data.Cycle.Summary.Count != 1 {
+		t.Errorf("workload %d bugs done %d lanes %d cycle %+v", len(data.Workload), data.Mix.BugsDone, len(data.Lanes), data.Cycle.Summary)
+	}
+	if len(data.Progress.Days) == 0 || data.Progress.Committed != 18 || len(data.Flow.Dates) == 0 {
+		t.Errorf("progress %+v flow %d", data.Progress.Committed, len(data.Flow.Dates))
+	}
+
+	// The trend reads the sprint against its own history, from the same
+	// definitions: its last row is this sprint.
+	if n := len(data.Trend); n != 1 || data.Trend[0].SprintID != sp.ID || data.Trend[0].Velocity != 13 ||
+		data.Trend[0].SayDo == nil || *data.Trend[0].SayDo != *data.SayDo.Points ||
+		data.Trend[0].CarryOver == nil || *data.Trend[0].CarryOver != *data.CarryOver.Points {
+		t.Errorf("trend = %+v", data.Trend)
+	}
+
+	// Another sprint shows the first one in its history.
+	g := mk("G", "story", 3)
+	sp2 := admin.newSprint("RDT", "Sprint two")
+	admin.place(g.Key, map[string]any{"sprint_id": sp2.ID})
+	admin.startSprint(sp2.ID, inDays(7))
+	r2 := admin.newRetro(sp2.ID)
+	two := admin.retroData(r2.ID)
+	if two.Velocity.Sprints != 1 || two.Velocity.TrailingAverage != 13 || len(two.Trend) != 1 || two.Trend[0].SprintID != sp.ID {
+		t.Errorf("history = %+v trend %+v", two.Velocity, two.Trend)
+	}
+	if two.Figures.Committed.Points != 3 || two.Figures.Completed.Count != 0 {
+		t.Errorf("sprint two = %+v", two.Figures)
+	}
+
+	admin.must(http.StatusNotFound, "GET", "/api/v1/retros/999999/data", nil)
 }

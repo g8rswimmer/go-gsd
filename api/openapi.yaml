@@ -1456,6 +1456,23 @@ paths:
         "400": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+  /retros/{retroID}/data:
+    get:
+      summary: The sprint data for a retro (anyone). Computed now while the retro is open; the copy frozen at close afterwards.
+      description: |
+        The sprint's tickets (committed, added, removed; completed or not, with days in status, times carried, and where
+        unfinished work went) and the numbers worked out from them: say/do ratio, carry-over rate, scope change and its
+        timeline, burndown, time in each lane and cycle time for the sprint's own tickets, cumulative flow, workload by
+        person, work mix, and a trend over the last six closed sprints. Ratios are absent when nothing was committed.
+        Unestimated tickets count as zero points and are listed.
+      parameters: [{ $ref: "#/components/parameters/RetroID" }]
+      responses:
+        "200":
+          description: The sprint data
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RetroData" }
+        "404": { $ref: "#/components/responses/Problem" }
   /projects/{key}/retro-settings:
     get:
       summary: The project's retro settings (the defaults until changed)
@@ -2576,6 +2593,48 @@ components:
         position: { type: integer }
         round: { type: integer }
         final_points: { type: integer, nullable: true }
+    RetroData:
+      type: object
+      required: [sprint, frozen, generated_at, figures, say_do, carry_over, scope_added, scope, velocity, tickets, unestimated, progress, lanes, cycle, flow, workload, mix, trend]
+      properties:
+        sprint: { $ref: "#/components/schemas/Sprint" }
+        frozen: { type: boolean, description: True once the retro is closed; the numbers are then as the team saw them. }
+        generated_at: { type: string, format: date-time }
+        figures:
+          type: object
+          description: Tickets and points (count, points) committed, delivered_committed, added, removed, completed, not_completed.
+          additionalProperties: { type: object, properties: { count: { type: integer }, points: { type: integer } } }
+        say_do: { $ref: "#/components/schemas/RetroRatio" }
+        carry_over: { $ref: "#/components/schemas/RetroRatio" }
+        scope_added: { $ref: "#/components/schemas/RetroRatio" }
+        scope:
+          type: object
+          properties:
+            added: { type: object }
+            removed: { type: object }
+            net_reestimate: { type: integer }
+            added_percent: { type: number, nullable: true }
+            timeline: { type: array, items: { type: object } }
+        velocity:
+          type: object
+          properties:
+            completed: { type: integer }
+            trailing_average: { type: number }
+            sprints: { type: integer }
+        tickets: { type: array, items: { type: object } }
+        unestimated: { type: array, items: { type: string } }
+        progress: { type: object, description: The burndown and burnup, as in the sprint progress report. }
+        lanes: { type: array, items: { type: object } }
+        cycle: { type: object }
+        flow: { type: object, description: The cumulative flow of the sprint's tickets. }
+        workload: { type: array, items: { type: object } }
+        mix: { type: object }
+        trend: { type: array, items: { type: object }, description: The last six closed sprints, oldest first. }
+    RetroRatio:
+      type: object
+      properties:
+        points: { type: number, nullable: true }
+        count: { type: number, nullable: true }
     RetroSettings:
       type: object
       properties:
