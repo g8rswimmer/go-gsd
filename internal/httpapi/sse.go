@@ -14,6 +14,12 @@ import (
 // tabs and devices), so a runaway client cannot exhaust the server's connections.
 const maxStreamsPerUser = 10
 
+// streamBatch is how long a stream waits after a change before telling its
+// viewer, so a burst (everyone voting at once) goes out as one event instead of
+// one per vote. Every event makes each viewer refetch the session, so without
+// this a room of N people voting together costs N x N reads.
+const streamBatch = 100 * time.Millisecond
+
 // streamKeepalive is how often an idle stream sends a comment, so proxies and
 // browsers do not drop it as dead.
 const streamKeepalive = 15 * time.Second
@@ -154,6 +160,19 @@ func (s *Server) groomingEvents(w http.ResponseWriter, r *http.Request) {
 	for {
 		select {
 		case <-sub.ch:
+			select {
+			case <-time.After(streamBatch):
+			case <-r.Context().Done():
+				return
+			case <-s.StreamsDone:
+				return
+			}
+			// Changes that arrived during the wait are covered by this event: the
+			// viewer's refetch happens after it. A later change signals again.
+			select {
+			case <-sub.ch:
+			default:
+			}
 			if !send("event: changed\ndata: {}\n\n") {
 				return
 			}

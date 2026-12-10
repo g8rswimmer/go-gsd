@@ -1,5 +1,36 @@
 # Changelog
 
+## Unreleased: Phase 7, ticket grooming
+
+Planning poker for estimating tickets together (FR-63). Design and milestones: [docs/06-grooming-plan.md](docs/06-grooming-plan.md); the end-to-end script is [docs/demos/phase-7.md](docs/demos/phase-7.md).
+
+### What it does
+
+- **Grooming sessions.** A maintainer creates a session for a project, queues its tickets (from the backlog or a sprint, reordered or removed as the session goes), and starts it. Everyone can see the ticket under discussion: title, type, description, and current points, with a link to the full ticket.
+- **Planning poker.** Contributors vote with the deck `?`, 1, 2, 3, 5, 8, 13 and can change their card until the reveal. Nobody sees anyone else's card before the facilitator reveals; the server enforces this, not the page. The reveal shows each card, the average, median, low, high, spread, the count of `?` votes, and a suggested card (the consensus, or the average rounded to the nearest card). A re-vote starts a new round and keeps the earlier ones.
+- **Points on the ticket.** The facilitator accepts a card and the points are written to the ticket in the same transaction, as an ordinary points edit: its history, sprint scope-change tracking, and webhooks all apply. Tickets can be skipped and reopened; an accepted ticket can be re-estimated.
+- **Live.** Each session has a Server-Sent Events stream, so joins, votes, the reveal, and accepted points appear on every page at once, along with who is watching. The page falls back to polling if the stream drops.
+- **Screens and API.** A **Grooming** tab on every project; everything is in the REST API ([api/openapi.yaml](api/openapi.yaml), [API guide](docs/api-guide.md#grooming-sessions-and-live-updates)).
+- **Roles.** Maintainers and up run a session; contributors vote; everyone signed in can watch.
+
+### Also in this phase
+
+- **Demo data.** Mobile App has a closed grooming session with history (a second round, a skipped ticket) and a planned one ready to run. Grooming leaves the estimates the earlier demos describe unchanged.
+- **Checks.** `make demo-grooming` (the API walkthrough), `make demo-grooming-ui` (the web flow in real Chrome as two people at once), new smoke checks, and the accessibility audit covers the new pages. `make demo-bench-live` (`gsd bench-live`) measures how fast changes reach people's streams.
+- **Operations.** The [operator guide](docs/operator-guide.md#live-updates-grooming-sessions) covers proxies, timeouts, limits, shutdown, and the single-instance constraint.
+
+### Upgrading
+
+Migration `00013_grooming` only adds tables (sessions, their queue, votes) and reverses cleanly. Live updates need a reverse proxy that does not buffer `text/event-stream`, and a single server instance.
+
+### Known limitations
+
+- Live updates are held in the server's memory, so they work for one instance; several would need a shared channel such as Postgres LISTEN/NOTIFY.
+- Accepting points overwrites the ticket's estimate without checking whether someone edited the ticket since it was queued; the latest decision wins.
+- Reordering the queue uses buttons, not drag and drop; the ticket picker searches by text only.
+- Grooming does not yet send its own webhook events or notifications; the accepted points do reach webhooks as the ticket's usual `ticket.updated`.
+- The front end has no unit-test framework; the scripted browser flow and the accessibility audit are its checks.
+
 ## v0.1.0
 
 The first release: the MVP described in [docs/01-requirements.md](docs/01-requirements.md).

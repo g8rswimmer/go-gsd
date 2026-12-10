@@ -4,6 +4,8 @@ import { errorMessage } from "./ui";
 
 /** How often to refetch while the live stream is down. */
 const FALLBACK_POLL_MS = 3000;
+/** The fewest milliseconds between refetches, so a burst of changes costs one or two reads, not one per change. */
+const MIN_REFETCH_GAP_MS = 250;
 
 export interface GroomingLive {
   data: GroomingDetail | null;
@@ -33,6 +35,8 @@ export function useGrooming(id: number): GroomingLive {
   const [live, setLive] = useState(false);
   const inFlight = useRef(false);
   const again = useRef(false);
+  const lastStart = useRef(0);
+  const timer = useRef<number | undefined>(undefined);
 
   // Refetches, folding changes that arrive during a fetch into one more fetch.
   const refresh = useCallback(async () => {
@@ -44,6 +48,7 @@ export function useGrooming(id: number): GroomingLive {
     try {
       do {
         again.current = false;
+        lastStart.current = Date.now();
         try {
           setData(await api.grooming(id));
           setError(null);
@@ -57,29 +62,45 @@ export function useGrooming(id: number): GroomingLive {
     }
   }, [id]);
 
+  // A refetch asked for by an event or the poll: at once if it has been quiet, otherwise after the gap.
+  const requestRefresh = useCallback(() => {
+    const wait = lastStart.current + MIN_REFETCH_GAP_MS - Date.now();
+    if (wait <= 0) void refresh();
+    else if (timer.current === undefined) {
+      timer.current = window.setTimeout(() => {
+        timer.current = undefined;
+        void refresh();
+      }, wait);
+    }
+  }, [refresh]);
+
   useEffect(() => {
     setData(null);
     setGone(false);
     void refresh();
+    return () => {
+      window.clearTimeout(timer.current);
+      timer.current = undefined;
+    };
   }, [refresh]);
 
   useEffect(() => {
     if (typeof EventSource === "undefined") return;
     const es = new EventSource(`/api/v1/grooming-sessions/${id}/events`);
     es.onopen = () => setLive(true);
-    es.addEventListener("changed", () => void refresh());
+    es.addEventListener("changed", requestRefresh);
     es.onerror = () => setLive(false); // the browser reconnects by itself
     return () => {
       es.close();
       setLive(false);
     };
-  }, [id, refresh]);
+  }, [id, requestRefresh]);
 
   useEffect(() => {
     if (live || gone) return;
-    const t = setInterval(() => void refresh(), FALLBACK_POLL_MS);
+    const t = setInterval(requestRefresh, FALLBACK_POLL_MS);
     return () => clearInterval(t);
-  }, [live, gone, refresh]);
+  }, [live, gone, requestRefresh]);
 
   const act = useCallback(
     async (fn: () => Promise<GroomingDetail | unknown>) => {

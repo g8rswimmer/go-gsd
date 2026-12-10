@@ -500,6 +500,85 @@ case "$BODY" in *"$smk_email"*) fail "a disabled person is listed for members: $
 req alice GET '/users?include_disabled=true'
 expect 200 "an org admin can still list them" "$smk_email"
 
+# ---- Phase 7: grooming sessions (planning poker) ----
+
+# The demo data: a closed session with history and a planned one, in Mobile App.
+req dave GET /projects/APP/grooming-sessions
+expect 200 "a read-only person can list grooming sessions" '"name":"Sprint 2 grooming"'
+case "$BODY" in *'"name":"Backlog grooming"'*) ok "the planned session is listed too" ;; *) fail "Backlog grooming missing: $BODY" ;; esac
+case "$BODY" in *'"accepted_count":3'*'"accepted_points":24'*) ok "the closed session shows 3 estimated tickets and 24 points" ;; *) fail "closed session totals: $BODY" ;; esac
+closed_id="$(printf '%s' "$BODY" | grep -o '"id":[0-9]*,"name":"Sprint 2 grooming"' | grep -o '[0-9]*' | head -1)"
+req dave GET "/grooming-sessions/$closed_id"
+expect 200 "its queue can be read" '"state":"skipped"'
+case "$BODY" in *'"round":2'*) ok "a ticket needed a second round" ;; *) fail "no second round in the closed session: $BODY" ;; esac
+
+# Who may do what.
+req carol POST /projects/APP/grooming-sessions '{"name":"Not allowed"}'
+expect 403 "a contributor cannot create a session"
+req dave POST /projects/APP/grooming-sessions '{"name":"Not allowed"}'
+expect 403 "a read-only person cannot create one"
+req carol POST "/grooming-sessions/$closed_id/start"
+expect 403 "a contributor cannot start or run a session"
+
+# A full session through the API: queue, vote, reveal, accept.
+req bob POST /projects/APP/tickets '{"type":"story","title":"Smoke: grooming one"}'
+expect 201 "Bob creates a scratch ticket"
+g_one="$(ticket_key APP)"
+req bob POST /projects/APP/tickets '{"type":"story","title":"Smoke: grooming two"}'
+expect 201 "and another"
+g_two="$(ticket_key APP)"
+g_name="Smoke grooming $(date +%s)$$"
+req bob POST /projects/APP/grooming-sessions "{\"name\":\"$g_name\"}"
+expect 201 "Bob creates a session" '"state":"planned"'
+gid="$(printf '%s' "$BODY" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)"
+G="/grooming-sessions/$gid"
+req bob POST "$G/start"
+expect 400 "an empty session cannot start"
+req bob POST "$G/tickets" "{\"keys\":[\"$g_one\",\"$g_two\"]}"
+expect 200 "Bob queues the two tickets" '"ticket_count":2'
+req bob POST "$G/start"
+expect 200 "Bob starts it" '"state":"active"'
+req bob POST "$G/tickets/$g_one/open"
+expect 200 "Bob opens the first ticket" '"state":"voting"'
+req carol PUT "$G/tickets/$g_one/vote" '{"points":5}'
+expect 200 "Carol votes 5"
+req carol PUT "$G/tickets/$g_one/vote" '{"points":4}'
+expect 400 "4 is not a card"
+req dave PUT "$G/tickets/$g_one/vote" '{"points":5}'
+expect 403 "a read-only person cannot vote"
+req bob PUT "$G/tickets/$g_one/vote" '{"points":8}'
+expect 200 "Bob votes 8"
+req dave GET "$G"
+expect 200 "Dave can watch the session"
+case "$BODY" in *'"value":'*) fail "a card is visible before the reveal: $BODY" ;; *) ok "no card is visible before the reveal" ;; esac
+req carol POST "$G/tickets/$g_one/reveal"
+expect 403 "a contributor cannot reveal"
+req bob POST "$G/tickets/$g_one/reveal"
+expect 200 "Bob reveals" '"average":6.5'
+req carol POST "$G/tickets/$g_one/accept" '{"points":8}'
+expect 403 "a contributor cannot accept points"
+req bob POST "$G/tickets/$g_one/accept" '{"points":8}'
+expect 200 "Bob accepts 8" '"accepted_points":8'
+req bob GET "/tickets/$g_one"
+expect 200 "the points are on the ticket" '"points":8'
+req bob GET "/tickets/$g_one/history"
+expect 200 "and in its history" '"field":"points"'
+
+# The live stream: signed-in people only, and it says "changed" as soon as it opens.
+req anon GET "$G/events"
+expect 401 "the live stream needs a signed-in person"
+stream_out="$(curl -sN --max-time 2 -b "$work/carol" "$BASE/api/v1$G/events" 2>/dev/null || true)"
+case "$stream_out" in *'event: changed'*) ok "the live stream opens with a changed event" ;; *) fail "stream sent: $stream_out" ;; esac
+
+req bob POST "$G/close"
+expect 200 "Bob closes the session"
+req bob DELETE "$G"
+expect 204 "and deletes it"
+for k in "$g_one" "$g_two"; do
+  req alice DELETE "/tickets/$k"
+  expect 204 "cleanup: delete $k"
+done
+
 # Hardening: browser protections, request ids, metrics off without a token, and the sign-in limit.
 headers="$(curl -sSI "$BASE/")"
 case "$headers" in *[Cc]ontent-[Ss]ecurity-[Pp]olicy:*"script-src 'self'"*) ok "the UI is served with a Content-Security-Policy" ;; *) fail "no CSP on the UI: $headers" ;; esac
