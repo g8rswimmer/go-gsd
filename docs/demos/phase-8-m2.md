@@ -65,18 +65,18 @@ curl -b jar localhost:8080/api/v1/retros/<retro id>/data
 
 | Check | Requirement | Pass |
 |-------|-------------|------|
-| The Sprint data step opens first; the Sprint goal step is a tab beside it | FR-69 | |
-| The sprint's tickets are listed as completed, not completed, added, and removed | FR-70 | |
-| Unfinished tickets show days in status, how many times they were carried, and where they went | FR-70 | |
-| Say/do ratio, carry-over rate, scope added, and velocity match the table above | FR-70 | |
-| Time in lane, cycle time, and cumulative flow cover only the sprint's own tickets, during the sprint | FR-70 | |
-| Workload by person and work mix are shown | FR-70 | |
-| The trend reads the sprint against up to six closed sprints before it | FR-70 | |
-| Every number has its definition, on hover and in the definitions list | FR-70 | |
-| Everyone signed in can read the data; a sprint that has not started has none | FR-65, FR-69 | |
-| Burndown, lanes, and trend have a table of their numbers behind them | NFR-6 | |
-| `make a11y` passes with the new tabs and tables | NFR-6 | |
-| The new route is in the access audit and `api/openapi.yaml` | definition of done | |
+| The Sprint data step opens first; the Sprint goal step is a tab beside it | FR-69 | Y |
+| The sprint's tickets are listed as completed, not completed, added, and removed | FR-70 | Y |
+| Unfinished tickets show days in status, how many times they were carried, and where they went | FR-70 | Y |
+| Say/do ratio, carry-over rate, scope added, and velocity match the table above | FR-70 | Y |
+| Time in lane, cycle time, and cumulative flow cover only the sprint's own tickets, during the sprint | FR-70 | Y |
+| Workload by person and work mix are shown | FR-70 | Y |
+| The trend reads the sprint against up to six closed sprints before it | FR-70 | Y |
+| Every number has its definition, on hover and in the definitions list | FR-70 | Y |
+| Everyone signed in can read the data; a sprint that has not started has none | FR-65, FR-69 | Y |
+| Burndown, lanes, and trend have a table of their numbers behind them | NFR-6 | Y |
+| `make a11y` passes with the new tabs and tables | NFR-6 | Y |
+| The new route is in the access audit and `api/openapi.yaml` | definition of done | Y |
 
 The Pass column is filled in when someone other than the author runs the demo.
 
