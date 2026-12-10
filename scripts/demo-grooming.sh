@@ -146,6 +146,7 @@ req carol POST "$S/tickets/$TC/reveal"
 expect 403 "a contributor cannot reveal"
 
 step "M2: reveal, statistics, re-vote"
+sleep 0.3 # let the hub's 100 ms batch flush so each change is its own event
 req bob POST "$S/tickets/$TC/reveal"
 expect 200 "Bob reveals" '"state":"revealed"'
 case "$BODY" in *'"count":2'*'"unsure":1'*) ok "two numeric cards and one ? are counted separately" ;; *) fail "stats: $BODY" ;; esac
@@ -159,6 +160,7 @@ req carol PUT "$S/tickets/$TC/vote" '{"points":5}'
 expect 200 "Round 2: Carol votes 5"
 req bob PUT "$S/tickets/$TC/vote" '{"points":5}'
 expect 200 "Round 2: Bob votes 5"
+sleep 0.3 # let the hub's 100 ms batch flush so each change is its own event
 req bob POST "$S/tickets/$TC/reveal"
 expect 200 "Bob reveals round 2" '"consensus":true'
 ok "everyone agrees on 5"
@@ -170,6 +172,7 @@ req carol POST "$S/tickets/$TC/accept" '{"points":5}'
 expect 403 "a contributor cannot accept points"
 req bob POST "$S/tickets/$TC/accept" '{"points":4}'
 expect 400 "only a card from the deck can be accepted"
+sleep 0.3 # let the hub's 100 ms batch flush so each change is its own event
 req bob POST "$S/tickets/$TC/accept" '{"points":5}'
 expect 200 "Bob accepts 5" '"accepted_count":1'
 case "$BODY" in *'"accepted_points":5'*) ok "the session total is 5 points" ;; *) fail "session total: $BODY" ;; esac
@@ -179,10 +182,12 @@ req bob GET "/tickets/$TC/history"
 expect 200 "the ticket's history records the change" '"field":"points"'
 
 step "M3: skip a ticket and come back to it"
+sleep 0.3 # let the hub's 100 ms batch flush so each change is its own event
 req bob POST "$S/tickets/$TA/open"
 expect 200 "Bob opens $TA"
 req bob POST "$S/tickets/$TA/skip"
 expect 200 "Bob skips $TA; it keeps no points" '"skipped_count":1'
+sleep 0.3 # let the hub's 100 ms batch flush so each change is its own event
 req bob POST "$S/tickets/$TA/open"
 expect 200 "Bob opens it again later; it starts a fresh round" '"round":2'
 
