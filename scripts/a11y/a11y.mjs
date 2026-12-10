@@ -77,7 +77,17 @@ for (const scheme of ["dark", "light"]) {
       if (sprint1) {
         await call("POST", `/sprints/${sprint1.id}/retro`); // 409 if it already exists
         const r = await call("GET", `/sprints/${sprint1.id}/retro`);
-        if (r.ok) retro = `/p/APP/retros/${(await r.json()).id}`;
+        if (r.ok) {
+          const id = (await r.json()).id;
+          retro = `/p/APP/retros/${id}`;
+          // A few cards and a pulse answer, so the Write and Discuss steps have something to show.
+          if ((await (await call("GET", `/retros/${id}/board`)).json()).cards.length === 0) {
+            for (const [column, body] of [["keep", "Pairing sessions helped"], ["keep", "Short stand-ups"], ["stop", "Too many status meetings"]]) {
+              await call("POST", `/retros/${id}/cards`, { column, body });
+            }
+            await call("PUT", `/retros/${id}/pulse`, { score: 4 });
+          }
+        }
       }
       return { active: `/p/WEB/grooming/${s.id}`, closed: app ? `/p/APP/grooming/${app.id}` : null, retro };
     });
@@ -87,6 +97,23 @@ for (const scheme of ["dark", "light"]) {
       await page.goto(BASE + path, { waitUntil: path.includes("/grooming/") ? "domcontentloaded" : "networkidle0" });
       await new Promise((r) => setTimeout(r, 400));
       await audit(page, `${scheme} ${device}: ${name}`);
+      if (name === "Retro") {
+        // Every step of the retro, before and after the reveal (the tabs not shown are hidden from the audit).
+        const steps = async (when) => {
+          for (const tab of ["Write", "Discuss", "Sprint goal"]) {
+            await page.click(`button[role=tab]::-p-text(${tab})`);
+            await new Promise((r) => setTimeout(r, 300));
+            await audit(page, `${scheme} ${device}: ${name}, ${tab}${when}`);
+          }
+        };
+        await steps("");
+        await page.evaluate(async (p) => {
+          const id = p.split("/").pop();
+          await fetch(`/api/v1/retros/${id}/reveal`, { method: "POST" }); // 400 once it is revealed
+        }, path);
+        await page.reload({ waitUntil: "networkidle0" });
+        await steps(" (revealed)");
+      }
     }
     await ctx.close();
   }

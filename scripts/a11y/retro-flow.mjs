@@ -72,7 +72,7 @@ try {
 
   const radios = await bob.$$('input[name="goal"]');
   await radios[1].click(); // partly met
-  await bob.type("textarea", "Onboarding slipped to the next sprint");
+  await bob.type('form[aria-labelledby="goal-heading"] textarea', "Onboarding slipped to the next sprint");
   await bob.click("button::-p-text(Save goal check)");
   await waitText(bob, "Saved");
   must(true, "Bob recorded the sprint goal check");
@@ -86,6 +86,62 @@ try {
   const ct = await text(carol);
   must(ct.includes("Onboarding slipped"), "Carol sees the goal check and its note");
   must(!ct.includes("Save goal check") && !ct.includes("Delete retro"), "Carol has no facilitator controls");
+  // Write: each person's cards are hidden from the other until Bob reveals them.
+  await bob.goto(url, { waitUntil: "networkidle0" });
+  await bob.click("button[role=tab]::-p-text(Write)");
+  await waitText(bob, "Nobody else can see your cards");
+  await bob.type('textarea[placeholder="Add a card to Keep doing"]', "Pairing is great");
+  await bob.click("button::-p-text(Add card)");
+  await waitText(bob, "1 card written");
+  must((await text(bob)).includes("Reveal cards"), "Bob, the facilitator, is offered Reveal cards");
+  await shot(bob, "5-write-bob");
+
+  await carol.goto(url, { waitUntil: "networkidle0" });
+  await carol.click("button[role=tab]::-p-text(Write)");
+  await waitText(carol, "Nobody else can see your cards");
+  await carol.type('textarea[placeholder="Add a card to Stop doing"]', "Too many status meetings");
+  await carol.click('section[aria-labelledby="heading-stop"] form button[type=submit]');
+  await waitText(carol, "1 card written · 1 yours");
+  const cw = await text(carol);
+  must(cw.includes("Too many status meetings") && !cw.includes("Pairing is great"), "Carol sees her own card and not Bob's");
+  must(cw.includes("1 card written · 0 yours"), "but sees that one card was written in Keep doing");
+  must(!cw.includes("Reveal cards"), "Carol is not offered Reveal cards");
+  const scores = await carol.$$('input[name="pulse"]');
+  await scores[3].click(); // 4, Good
+  await waitText(carol, "1 person answered");
+  must((await text(carol)).includes("once 3 people have answered"), "the pulse shows no average with one answer");
+  await shot(carol, "6-write-carol");
+
+  // Reveal, then Discuss: everyone sees every card with its author, and spends dots.
+  await bob.reload({ waitUntil: "networkidle0" });
+  await bob.click("button[role=tab]::-p-text(Write)");
+  await waitText(bob, "2 cards written so far");
+  await bob.click("button::-p-text(Reveal cards)");
+  await waitText(bob, "cards are revealed");
+  await bob.click("button[role=tab]::-p-text(Discuss)");
+  await waitText(bob, "dots left");
+  const bd = await text(bob);
+  must(bd.includes("Carol Contributor") && bd.includes("Too many status meetings"), "after the reveal Bob sees Carol's card with her name");
+  must(bd.includes("You have 3 of 3 dots left"), "Bob has three dots");
+  await bob.click('button[aria-label^="Add a dot to: Pairing"]');
+  await waitText(bob, "You have 2 of 3 dots left");
+  must(true, "Bob put a dot on a card");
+  await shot(bob, "7-discuss-bob");
+
+  await carol.reload({ waitUntil: "networkidle0" });
+  await carol.click("button[role=tab]::-p-text(Discuss)");
+  await waitText(carol, "dots left");
+  const cd = await text(carol);
+  must(cd.includes("Pairing is great") && cd.includes("Bob Maintainer"), "Carol now sees Bob's card with his name");
+  must(!cd.includes("Merge into") && !cd.includes("Reveal cards"), "Carol has no facilitator controls on the cards");
+  await carol.click('button[aria-label^="Add a dot to: Too many"]');
+  await waitText(carol, "You have 2 of 3 dots left");
+  await carol.click('button[aria-label^="Add a dot to: Too many"]');
+  await carol.click('button[aria-label^="Add a dot to: Too many"]');
+  await waitText(carol, "You have 0 of 3 dots left");
+  must(await carol.$eval('button[aria-label^="Add a dot to: Pairing"]', (b) => b.disabled), "with no dots left the plus buttons are disabled");
+  await shot(carol, "8-discuss-carol");
+
   await carol.goto(BASE + "/p/APP/retros", { waitUntil: "networkidle0" });
   must(!(await text(carol)).includes("Start retro"), "Carol is not offered Start retro");
   await shot(carol, "3-carol-list");

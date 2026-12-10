@@ -44,6 +44,8 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		problem(w, http.StatusConflict, transition.Error())
 	case errors.Is(err, store.ErrNotFound):
 		problem(w, http.StatusNotFound, "not found")
+	case errors.Is(err, store.ErrForbidden):
+		problem(w, http.StatusForbidden, "that is not yours to change")
 	case errors.Is(err, store.ErrConflict):
 		problem(w, http.StatusConflict, "already exists")
 	case errors.Is(err, store.ErrPrecondition):

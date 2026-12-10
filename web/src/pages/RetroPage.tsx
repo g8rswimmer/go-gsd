@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { GOAL_RESULTS, api, canManageRetro, type GoalResult, type Retro } from "../api";
+import { GOAL_RESULTS, api, canEdit, canManageRetro, type GoalResult, type Retro } from "../api";
 import { RetroDataStep } from "../components/RetroData";
+import { DiscussStep, WriteStep, useBoard } from "../components/RetroCards";
 import { ScopeSummary, sprintDates } from "../components/SprintHeader";
 import { useProjectCtx } from "../project";
 import { ErrorNote, Field, Tabs, errorMessage, fmtTime, useLoad } from "../ui";
@@ -15,6 +16,8 @@ export function RetroPage() {
   const { project } = useProjectCtx();
   const retro = useLoad(() => api.retro(Number(retroID)), [retroID]);
   const manage = canManageRetro(project);
+  const write = canEdit(project);
+  const ctl = useBoard(Number(retroID));
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
 
@@ -72,6 +75,8 @@ export function RetroPage() {
         label="Retro steps"
         tabs={[
           { id: "data", label: "Sprint data", panel: <RetroDataStep retroId={r.id} version={r.version} /> },
+          { id: "write", label: "Write", panel: <WriteStep retro={r} ctl={ctl} canWrite={write} manage={manage} onRetroChanged={retro.reload} /> },
+          { id: "discuss", label: "Discuss", panel: <DiscussStep retro={r} ctl={ctl} canWrite={write} manage={manage} onRetroChanged={retro.reload} /> },
           { id: "goal", label: "Sprint goal", panel: <GoalCheck retro={r} manage={manage} onSaved={retro.reload} /> },
         ]}
       />

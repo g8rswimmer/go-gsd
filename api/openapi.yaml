@@ -1473,6 +1473,199 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/RetroData" }
         "404": { $ref: "#/components/responses/Problem" }
+  /retros/{retroID}/board:
+    get:
+      summary: The cards and pulse of a retro as the caller may see them (anyone)
+      description: |
+        While the retro is collecting, the caller gets only their own cards (and the number written in each column);
+        after the facilitator reveals, everyone gets every card with its author, grouped by `merged_into`, with the dots
+        on each group head. The pulse is the caller's own score and an average once three people have answered; no one
+        else's score is ever returned.
+      parameters: [{ $ref: "#/components/parameters/RetroID" }]
+      responses:
+        "200":
+          description: The caller's board
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RetroBoard" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /retros/{retroID}/earlier-cards:
+    get:
+      summary: Cards of the project's earlier, revealed retros that a card could repeat (anyone)
+      parameters:
+        - { $ref: "#/components/parameters/RetroID" }
+        - { name: column, in: query, required: true, schema: { type: string, enum: [keep, stop, start] } }
+      responses:
+        "200":
+          description: Earlier cards, newest retro first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/RetroRepeat" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /retros/{retroID}/cards:
+    post:
+      summary: Write a card (contributor). Allowed until the retro closes, so late thoughts can still go in.
+      parameters: [{ $ref: "#/components/parameters/RetroID" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [column, body]
+              properties:
+                column: { type: string, enum: [keep, stop, start] }
+                body: { type: string, maxLength: 500 }
+      responses:
+        "200":
+          description: The caller's board
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RetroBoard" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /retros/{retroID}/cards/{cardID}:
+    patch:
+      summary: Change the text of your own card while the retro is collecting (contributor)
+      parameters: [{ $ref: "#/components/parameters/RetroID" }, { $ref: "#/components/parameters/CardID" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: { type: string, maxLength: 500 }
+      responses:
+        "200":
+          description: The caller's board
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RetroBoard" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    delete:
+      summary: Delete your own card while collecting, or any revealed card as facilitator (contributor; maintainer for others')
+      description: Cards merged into the one deleted become cards of their own again.
+      parameters: [{ $ref: "#/components/parameters/RetroID" }, { $ref: "#/components/parameters/CardID" }]
+      responses:
+        "200":
+          description: The caller's board
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RetroBoard" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /retros/{retroID}/cards/{cardID}/repeat:
+    put:
+      summary: Mark a card as a repeat of a card from an earlier retro of the project, or clear the mark (author or maintainer)
+      parameters: [{ $ref: "#/components/parameters/RetroID" }, { $ref: "#/components/parameters/CardID" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                repeat_of: { type: integer, format: int64, nullable: true }
+      responses:
+        "200":
+          description: The caller's board
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RetroBoard" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /retros/{retroID}/cards/{cardID}/merge:
+    post:
+      summary: Group a card under another in the same column, or split it off with a null target (maintainer; discussing only)
+      description: Cards already grouped under the one moved, and its dots, go with it.
+      parameters: [{ $ref: "#/components/parameters/RetroID" }, { $ref: "#/components/parameters/CardID" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                into: { type: integer, format: int64, nullable: true }
+      responses:
+        "200":
+          description: The caller's board
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RetroBoard" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /retros/{retroID}/reveal:
+    post:
+      summary: Show everyone every card with its author, and open voting (maintainer). Collecting only.
+      parameters: [{ $ref: "#/components/parameters/RetroID" }]
+      responses:
+        "200":
+          description: The caller's board
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RetroBoard" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /retros/{retroID}/votes/{cardID}:
+    put:
+      summary: Set your dots on a card that heads a group; zero takes them off (contributor; discussing only)
+      description: Each person has `dots_per_person` dots in all, spent in any split across cards.
+      parameters: [{ $ref: "#/components/parameters/RetroID" }, { $ref: "#/components/parameters/CardID" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [dots]
+              properties:
+                dots: { type: integer, minimum: 0 }
+      responses:
+        "200":
+          description: The caller's board
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RetroBoard" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /retros/{retroID}/pulse:
+    put:
+      summary: Give your 1 to 5 team health score, or null to withdraw it (contributor)
+      parameters: [{ $ref: "#/components/parameters/RetroID" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                score: { type: integer, minimum: 1, maximum: 5, nullable: true }
+      responses:
+        "200":
+          description: The caller's board
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RetroBoard" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
   /projects/{key}/retro-settings:
     get:
       summary: The project's retro settings (the defaults until changed)
@@ -2285,6 +2478,7 @@ components:
     TeamID: { name: teamID, in: path, required: true, schema: { type: integer, format: int64 } }
     UserID: { name: userID, in: path, required: true, schema: { type: integer, format: int64 } }
     RetroID: { name: retroID, in: path, required: true, schema: { type: integer, format: int64 } }
+    CardID: { name: cardID, in: path, required: true, schema: { type: integer, format: int64 } }
     SessionID: { name: sessionID, in: path, required: true, schema: { type: integer, format: int64 } }
     ProjectKey: { name: key, in: path, required: true, schema: { type: string, example: GSD } }
     TicketKey: { name: ticketKey, in: path, required: true, schema: { type: string, example: GSD-42 } }
@@ -2655,6 +2849,41 @@ components:
         created_at: { type: string, format: date-time }
         revealed_at: { type: string, format: date-time, nullable: true }
         closed_at: { type: string, format: date-time, nullable: true }
+    RetroRepeat:
+      type: object
+      properties:
+        card_id: { type: integer, format: int64 }
+        body: { type: string }
+        sprint: { type: string, description: The sprint of the earlier retro }
+    RetroCard:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        column: { type: string, enum: [keep, stop, start] }
+        body: { type: string }
+        author: { allOf: [{ $ref: "#/components/schemas/UserRef" }], nullable: true, description: "Null until the reveal, except on the caller's own cards" }
+        mine: { type: boolean }
+        merged_into: { type: integer, format: int64, nullable: true, description: The group head this card was merged into }
+        repeat_of: { allOf: [{ $ref: "#/components/schemas/RetroRepeat" }], nullable: true }
+        votes: { type: integer, description: Dots on this card in all; only a group head has any }
+        my_dots: { type: integer }
+        created_at: { type: string, format: date-time }
+    RetroPulse:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        answers: { type: integer }
+        average: { type: number, nullable: true, description: Present once three people have answered }
+        mine: { type: integer, nullable: true, description: The caller's own score }
+    RetroBoard:
+      type: object
+      properties:
+        state: { type: string, enum: [collecting, discussing, closed] }
+        dots_per_person: { type: integer }
+        dots_left: { type: integer, description: The caller's unspent dots }
+        counts: { type: object, additionalProperties: { type: integer }, description: Cards written per column, by everyone }
+        cards: { type: array, items: { $ref: "#/components/schemas/RetroCard" } }
+        pulse: { $ref: "#/components/schemas/RetroPulse" }
     GroomingVote:
       type: object
       properties:

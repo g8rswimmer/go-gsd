@@ -2,12 +2,17 @@
 
 ## Status
 
-Milestones 1 and 2 are built (M1, the retro shell: migration `00014_retro`, create, list, delete, goal check, retro settings, and the screens; M2, the sprint data: `GET /retros/{id}/data`, `internal/metrics/sprint.go`, the Sprint data step). Later milestones are not. Written after Phase 7 (grooming, tag `demo-phase-7`). All decisions are confirmed, including the nine defaults at the end under "Confirmed decisions". Changes from the plan as it is built:
+Milestones 1 to 3 are built (M1, the retro shell: migration `00014_retro`, create, list, delete, goal check, retro settings, and the screens; M2, the sprint data: `GET /retros/{id}/data`, `internal/metrics/sprint.go`, the Sprint data step; M3, write, reveal, vote: migration `00015_retro_cards`, `GET /retros/{id}/board` and the card, reveal, merge, dots, and pulse routes, the Write and Discuss steps). Later milestones are not. Written after Phase 7 (grooming, tag `demo-phase-7`). All decisions are confirmed, including the nine defaults at the end under "Confirmed decisions". Changes from the plan as it is built:
 
 - **One migration per milestone**, not one for the phase (P96). `00014_retro` holds the retro and the project settings; cards, votes, the pulse, and actions get their own migrations in M3 and M4.
 - **The retro page has no step tabs in M1.** With only the overview and the goal check built, tabs would be a single tab; they arrive with M2, which has two: **Sprint data** and **Sprint goal**. The goal check moves to its own tab until the Write step exists (M3), where the plan puts it.
 - **M2 has no migration and does not freeze the data yet.** `retros.metrics` already exists from M1. `GET /retros/{id}/data` returns it when set and otherwise works the numbers out; M4 writes it at close. The response is not cached: it is computed from one sprint's tickets (see the measurement in the M2 pull request).
 - **Removed tickets are left out of time in lane, cycle time, and cumulative flow** (their time after leaving is not the sprint's), but they are listed and counted as removed.
+- **M3 reads the board from `GET /retros/{id}/board`, not from `GET /retros/{id}`.** The retro list reuses the retro shape, so the per-viewer cards live in their own route. Every card, merge, dots, and pulse change answers with the caller's new board.
+- **The Sprint goal check stays its own tab** after Write and Discuss (it did not move into Write), so the order is Sprint data, Write, Discuss, Sprint goal.
+- **Before the reveal not even the facilitator can see, delete, or mark another person's card;** after it the facilitator may delete or mark any card. A card of someone else's before the reveal answers 404 so its existence is not confirmed.
+- **Merging is within a column**, into the card that heads a group; a merged card's own group and its dots go with it. Dots go on a group head only.
+- **`GET /retros/{id}/earlier-cards?column=` is new:** it lists revealed cards of the project's earlier retros so a card can be marked as a repeat.
 - **The trend is built from one query per project** (closed sprints' frozen snapshots), so it costs the same whether the project has 6 or 26 closed sprints.
 
 ## Context
