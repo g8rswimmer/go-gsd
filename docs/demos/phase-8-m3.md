@@ -63,19 +63,19 @@ The new routes (`/board`, `/earlier-cards`, `/cards`, `/cards/{id}`, `/cards/{id
 
 | Check | Requirement | Pass |
 |-------|-------------|------|
-| The retro page has Sprint data, Write, Discuss, and Sprint goal tabs | FR-69 | |
-| A contributor writes Keep, Stop, and Start cards and edits or deletes their own while collecting | FR-71 | |
-| Before the reveal nobody (including the facilitator and admins) sees another person's card or author, only a count per column | FR-71 | |
-| A read-only member cannot write, vote, or give a pulse | FR-65 | |
-| The facilitator reveals once; after that every card shows its author and late cards can still be added | FR-71 | |
-| Revealed cards cannot be edited or deleted by their author | FR-71 | |
-| The facilitator merges cards within a column, splits them off again, and can delete a card | FR-71 | |
-| Each person has the retro's dots (3 by default), in any split; more than that is refused; taking dots off gives them back | FR-71 | |
-| Dots on a merged card move to the group; the board shows totals and your own dots, never who voted | FR-71 | |
-| The pulse is 1 to 5, anyone can change their own, no average under 3 answers, and no individual score is ever returned | FR-75 | |
-| A card can be marked as a repeat of a revealed card from an earlier retro of the project, and the mark can be cleared | FR-76 | |
-| `make a11y` passes on every retro step, before and after the reveal | NFR-6 | |
-| The new routes are in the access audit and `api/openapi.yaml` | definition of done | |
+| The retro page has Sprint data, Write, Discuss, and Sprint goal tabs | FR-69 | Y |
+| A contributor writes Keep, Stop, and Start cards and edits or deletes their own while collecting | FR-71 | Y |
+| Before the reveal nobody (including the facilitator and admins) sees another person's card or author, only a count per column | FR-71 | Y |
+| A read-only member cannot write, vote, or give a pulse | FR-65 | Y |
+| The facilitator reveals once; after that every card shows its author and late cards can still be added | FR-71 | Y |
+| Revealed cards cannot be edited or deleted by their author | FR-71 | Y |
+| The facilitator merges cards within a column, splits them off again, and can delete a card | FR-71 | Y |
+| Each person has the retro's dots (3 by default), in any split; more than that is refused; taking dots off gives them back | FR-71 | Y |
+| Dots on a merged card move to the group; the board shows totals and your own dots, never who voted | FR-71 | Y |
+| The pulse is 1 to 5, anyone can change their own, no average under 3 answers, and no individual score is ever returned | FR-75 | Y |
+| A card can be marked as a repeat of a revealed card from an earlier retro of the project, and the mark can be cleared | FR-76 | Y |
+| `make a11y` passes on every retro step, before and after the reveal | NFR-6 | Y |
+| The new routes are in the access audit and `api/openapi.yaml` | definition of done | Y |
 
 ## Known limitations
 
