@@ -24,42 +24,54 @@ const streamBatch = 100 * time.Millisecond
 // browsers do not drop it as dead.
 const streamKeepalive = 15 * time.Second
 
+// What a live stream watches. Ids are only unique within a kind.
+const (
+	liveGrooming = "grooming"
+	liveRetro    = "retro"
+)
+
+// liveKey names one thing people can watch: a grooming session or a retro.
+type liveKey struct {
+	kind string
+	id   int64
+}
+
 // subscriber is one open live stream. ch holds at most one pending signal: a
 // burst of changes coalesces into a single "refetch".
 type subscriber struct {
-	session int64
-	user    domain.UserRef
-	ch      chan struct{}
+	key  liveKey
+	user domain.UserRef
+	ch   chan struct{}
 }
 
-// groomingHub fans a session's changes out to the people watching it. It lives
-// in this process, so it serves a single instance; running several would need a
-// shared channel such as Postgres LISTEN/NOTIFY.
-type groomingHub struct {
+// liveHub fans a change out to the people watching a grooming session or a
+// retro. It lives in this process, so it serves a single instance; running
+// several would need a shared channel such as Postgres LISTEN/NOTIFY.
+type liveHub struct {
 	mu      sync.Mutex
-	subs    map[int64]map[*subscriber]struct{}
-	perUser map[int64]int
+	subs    map[liveKey]map[*subscriber]struct{}
+	perUser map[int64]int // streams open per person, across everything they watch
 }
 
-func newGroomingHub() *groomingHub {
-	return &groomingHub{subs: map[int64]map[*subscriber]struct{}{}, perUser: map[int64]int{}}
+func newLiveHub() *liveHub {
+	return &liveHub{subs: map[liveKey]map[*subscriber]struct{}{}, perUser: map[int64]int{}}
 }
 
-// join registers a stream for user on a session and tells the others someone
+// join registers a stream for user on a thing and tells the others someone
 // arrived. It reports false when the person has too many streams open.
-func (h *groomingHub) join(session int64, user domain.UserRef) (*subscriber, bool) {
+func (h *liveHub) join(key liveKey, user domain.UserRef) (*subscriber, bool) {
 	h.mu.Lock()
 	if h.perUser[user.ID] >= maxStreamsPerUser {
 		h.mu.Unlock()
 		return nil, false
 	}
-	sub := &subscriber{session: session, user: user, ch: make(chan struct{}, 1)}
-	if h.subs[session] == nil {
-		h.subs[session] = map[*subscriber]struct{}{}
+	sub := &subscriber{key: key, user: user, ch: make(chan struct{}, 1)}
+	if h.subs[key] == nil {
+		h.subs[key] = map[*subscriber]struct{}{}
 	}
-	h.subs[session][sub] = struct{}{}
+	h.subs[key][sub] = struct{}{}
 	h.perUser[user.ID]++
-	for other := range h.subs[session] {
+	for other := range h.subs[key] {
 		if other != sub { // the newcomer is sent its own first event on connect
 			other.signal()
 		}
@@ -69,24 +81,24 @@ func (h *groomingHub) join(session int64, user domain.UserRef) (*subscriber, boo
 }
 
 // leave removes a stream and tells the others someone left.
-func (h *groomingHub) leave(sub *subscriber) {
+func (h *liveHub) leave(sub *subscriber) {
 	h.mu.Lock()
-	delete(h.subs[sub.session], sub)
-	if len(h.subs[sub.session]) == 0 {
-		delete(h.subs, sub.session)
+	delete(h.subs[sub.key], sub)
+	if len(h.subs[sub.key]) == 0 {
+		delete(h.subs, sub.key)
 	}
 	if h.perUser[sub.user.ID]--; h.perUser[sub.user.ID] <= 0 {
 		delete(h.perUser, sub.user.ID)
 	}
 	h.mu.Unlock()
-	h.publish(sub.session)
+	h.publish(sub.key.kind, sub.key.id)
 }
 
-// publish signals every stream on the session to refetch it. It never blocks.
-func (h *groomingHub) publish(session int64) {
+// publish signals every stream on the thing to refetch it. It never blocks.
+func (h *liveHub) publish(kind string, id int64) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for sub := range h.subs[session] {
+	for sub := range h.subs[liveKey{kind, id}] {
 		sub.signal()
 	}
 }
@@ -98,12 +110,13 @@ func (s *subscriber) signal() {
 	}
 }
 
-// viewers lists the distinct people with a stream open on the session.
-func (h *groomingHub) viewers(session int64) []domain.UserRef {
+// viewers lists the distinct people with a stream open on the thing.
+func (h *liveHub) viewers(kind string, id int64) []domain.UserRef {
+	key := liveKey{kind, id}
 	h.mu.Lock()
 	seen := map[int64]bool{}
 	out := []domain.UserRef{}
-	for sub := range h.subs[session] {
+	for sub := range h.subs[key] {
 		if !seen[sub.user.ID] {
 			seen[sub.user.ID] = true
 			out = append(out, sub.user)
@@ -116,18 +129,32 @@ func (h *groomingHub) viewers(session int64) []domain.UserRef {
 	return out
 }
 
-// groomingEvents is a Server-Sent Events stream for one session. It carries no
-// data of its own, only "changed": the client then refetches the session, so
-// what each person may see (their own card, nobody else's before the reveal) is
-// decided in one place. A first "changed" is sent on connect so a reconnecting
-// client resyncs.
+// groomingEvents is the live stream for one grooming session.
 func (s *Server) groomingEvents(w http.ResponseWriter, r *http.Request) {
 	g, _, ok := s.loadGrooming(w, r)
 	if !ok {
 		return
 	}
+	s.serveLive(w, r, liveKey{liveGrooming, g.ID})
+}
+
+// retroEvents is the live stream for one retro. It never carries a card or a
+// score, only "changed", so the board endpoint alone decides what each person sees.
+func (s *Server) retroEvents(w http.ResponseWriter, r *http.Request) {
+	t, _, ok := s.loadRetro(w, r)
+	if !ok {
+		return
+	}
+	s.serveLive(w, r, liveKey{liveRetro, t.ID})
+}
+
+// serveLive is a Server-Sent Events stream for one thing. It carries no data of
+// its own, only "changed": the client then refetches, so what each person may
+// see (their own card, nobody else's before the reveal) is decided in one
+// place. A first "changed" is sent on connect so a reconnecting client resyncs.
+func (s *Server) serveLive(w http.ResponseWriter, r *http.Request, key liveKey) {
 	u := userFrom(r.Context())
-	sub, ok := s.hub.join(g.ID, domain.UserRef{ID: u.ID, Name: u.Name})
+	sub, ok := s.hub.join(key, domain.UserRef{ID: u.ID, Name: u.Name})
 	if !ok {
 		tooMany(w, time.Minute, "too many open live streams")
 		return

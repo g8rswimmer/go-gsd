@@ -12,6 +12,7 @@ import {
   type QueueState,
 } from "../api";
 import { PokerDeck, VoteResults } from "../components/Poker";
+import { Viewers } from "../components/Viewers";
 import { useProjectCtx } from "../project";
 import { TicketLink } from "../ticketLink";
 import { ErrorNote, Field, Modal, StatusBadge, errorMessage } from "../ui";
@@ -96,7 +97,7 @@ export function GroomingSessionPage() {
             : "The facilitator has not started this session yet. This page updates by itself when they do."}
         </p>
       )}
-      <Viewers detail={d} />
+      <Viewers people={d.viewers} />
 
       <div className="grooming">
         <Queue detail={d} manage={manage} open={open} shownKey={shownKey} onSelect={setSelected} act={g.act} id={id} />
@@ -123,15 +124,6 @@ export function GroomingSessionPage() {
       {adding && <AddTicketsDialog project={project} detail={d} onClose={() => setAdding(false)} act={g.act} id={id} />}
       {renaming && <RenameDialog name={d.name} onClose={() => setRenaming(false)} act={g.act} id={id} />}
     </section>
-  );
-}
-
-function Viewers({ detail }: { detail: GroomingDetail }) {
-  if (detail.viewers.length === 0) return null;
-  return (
-    <p className="muted small" aria-label="Watching now">
-      Here now: {detail.viewers.map((v) => v.name).join(", ")}
-    </p>
   );
 }
 

@@ -17,6 +17,8 @@ export interface BoardCtl {
    */
   run: (change: (latest: RetroBoard | null) => Promise<RetroBoard>) => Promise<boolean>;
   reload: () => void;
+  /** Fetches the board again, in line with changes this person is making, without showing an error. */
+  refetch: () => Promise<void>;
 }
 
 export function useBoard(retroId: number): BoardCtl {
@@ -59,7 +61,22 @@ export function useBoard(retroId: number): BoardCtl {
     queue.current = done;
     return done;
   }, []);
-  return { board, error, run, reload: () => setTick((t) => t + 1) };
+  // A refetch goes through the same queue as this person's changes, so it can never land between a change and its answer.
+  const refetch = useCallback(async () => {
+    const done = queue.current.then(async () => {
+      try {
+        const b = await api.retroBoard(retroId);
+        latest.current = b;
+        setBoard(b);
+        setError(null);
+      } catch (e) {
+        setError(errorMessage(e));
+      }
+    });
+    queue.current = done;
+    await done;
+  }, [retroId]);
+  return { board, error, run, reload: () => setTick((t) => t + 1), refetch };
 }
 
 interface StepProps {
@@ -79,15 +96,6 @@ interface DiscussProps extends StepProps {
   recommended: number;
   /** Called after a card is turned into an action. */
   onActionAdded: () => void;
-}
-
-function RefreshBar({ ctl }: { ctl: BoardCtl }) {
-  return (
-    <p className="small muted">
-      The page does not update by itself yet.{" "}
-      <button type="button" className="link" onClick={ctl.reload}>Refresh</button>
-    </p>
-  );
 }
 
 function RevealBar({ retro, ctl, board, onRetroChanged }: { retro: Retro; ctl: BoardCtl; board: RetroBoard; onRetroChanged: () => void }) {
@@ -122,7 +130,6 @@ export function WriteStep({ retro, ctl, canWrite, manage, onRetroChanged }: Step
       ) : (
         <p className="prose">The cards are revealed (see the Discuss step). Late thoughts can still be added here.</p>
       )}
-      <RefreshBar ctl={ctl} />
       {manage && collecting && <RevealBar retro={retro} ctl={ctl} board={board} onRetroChanged={onRetroChanged} />}
       <div className="retro-columns">
         {RETRO_COLUMNS.map((col) => (
@@ -290,8 +297,7 @@ export function DiscussStep({ retro, ctl, canWrite, manage, onRetroChanged, acti
       <div className="stack">
         <ErrorNote error={ctl.error} />
         <p className="prose">The cards are still hidden. {plural(total, "card")} written so far; the facilitator reveals them when everyone has finished.</p>
-        <RefreshBar ctl={ctl} />
-        {manage && <RevealBar retro={retro} ctl={ctl} board={board} onRetroChanged={onRetroChanged} />}
+          {manage && <RevealBar retro={retro} ctl={ctl} board={board} onRetroChanged={onRetroChanged} />}
       </div>
     );
   }
@@ -306,7 +312,6 @@ export function DiscussStep({ retro, ctl, canWrite, manage, onRetroChanged, acti
           <>Each person has {board.dots_per_person} dots to spend on the cards worth discussing.</>
         )}
       </p>
-      <RefreshBar ctl={ctl} />
       <div className="retro-columns">
         {RETRO_COLUMNS.map((col) => (
           <DiscussColumn key={col.value} retro={retro} ctl={ctl} board={board} column={col.value} canWrite={canWrite && open} manage={manage && open} actionCount={actionCount} recommended={recommended} onActionAdded={onActionAdded} />

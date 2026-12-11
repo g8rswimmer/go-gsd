@@ -1,4 +1,4 @@
-.PHONY: build test test-integration lint vet web run db-up db-down demo demo-seed demo-smoke demo-grooming demo-grooming-ui demo-retro demo-retro-data demo-retro-cards demo-retro-actions demo-retro-ui demo-load demo-bench demo-bench-live a11y demo-replay demo-receiver demo-down ci
+.PHONY: build test test-integration lint vet web run db-up db-down demo demo-seed demo-smoke demo-grooming demo-grooming-ui demo-retro demo-retro-data demo-retro-cards demo-retro-actions demo-retro-live demo-retro-ui demo-load demo-bench demo-bench-live a11y demo-replay demo-receiver demo-down ci
 
 VERSION ?= dev
 DEMO_COMPOSE := docker compose -f deploy/demo/compose.yml
@@ -61,6 +61,9 @@ demo-retro-cards:
 demo-retro-actions:
 	./scripts/demo-retro-actions.sh
 
+demo-retro-live:
+	./scripts/demo-retro-live.sh
+
 # The retro screens in real Chrome as two people (needs Chrome; see scripts/a11y).
 demo-retro-ui:
 	cd scripts/a11y && npm ci --silent && node retro-flow.mjs
@@ -79,9 +82,10 @@ demo-load:
 demo-bench:
 	$(DEMO_COMPOSE) run --rm app bench --url http://app:8080 --duration $${DURATION:-30s} --users $${USERS:-30} --board-p95 $${BOARD_P95:-200ms}
 
-# Grooming's live stream: N people each hold a stream on one session while it changes (needs `make demo-load`).
+# The live streams, grooming's and a retro's: N people each hold a stream while it changes (needs `make demo-load`).
 demo-bench-live:
-	$(DEMO_COMPOSE) run --rm app bench-live --url http://app:8080 --users $${USERS:-30} --rounds $${ROUNDS:-20} --fanout-p95 $${FANOUT_P95:-1s}
+	$(DEMO_COMPOSE) run --rm app bench-live --target grooming --url http://app:8080 --users $${USERS:-30} --rounds $${ROUNDS:-20} --fanout-p95 $${FANOUT_P95:-1s}
+	$(DEMO_COMPOSE) run --rm app bench-live --target retro --url http://app:8080 --users $${USERS:-30} --rounds $${ROUNDS:-20} --fanout-p95 $${FANOUT_P95:-1s}
 
 # Accessibility audit of every page, dark and light, desktop and phone (needs Chrome and a seeded demo).
 a11y:

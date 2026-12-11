@@ -143,6 +143,7 @@ type RetroBoard struct {
 	Counts   map[string]int `json:"counts"` // cards written per column, by everyone
 	Cards    []RetroCard    `json:"cards"`
 	Pulse    RetroPulse     `json:"pulse"`
+	Viewers  []UserRef      `json:"viewers"` // people connected to the live stream right now
 }
 
 // RecommendedActions is how many actions a retro should agree. More is allowed;

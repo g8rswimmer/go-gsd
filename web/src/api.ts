@@ -598,6 +598,8 @@ export interface RetroBoard {
   counts: Record<RetroColumn, number>;
   cards: RetroCard[];
   pulse: RetroPulse;
+  /** People connected to the live stream right now. */
+  viewers: UserRef[];
 }
 export type ActionState = "done" | "done_late" | "open" | "overdue";
 export interface RetroAction {

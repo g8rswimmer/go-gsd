@@ -98,8 +98,10 @@ for (const scheme of ["dark", "light"]) {
     });
     const sessionPages = [["Grooming session", sessionPath.active], ...(sessionPath.closed ? [["Grooming session (closed)", sessionPath.closed]] : []), ...(sessionPath.retro ? [["Retro", sessionPath.retro]] : [])];
     for (const [name, path] of [...PAGES, ...sessionPages]) {
-      // A grooming session holds a live stream open, so the network never goes idle.
-      await page.goto(BASE + path, { waitUntil: path.includes("/grooming/") ? "domcontentloaded" : "networkidle0" });
+      // A grooming session or a retro holds a live stream open, so the network never goes idle.
+      const live = path.includes("/grooming/") || /\/retros\/\d+/.test(path);
+      await page.goto(BASE + path, { waitUntil: live ? "domcontentloaded" : "networkidle0" });
+      if (live) await page.waitForFunction(() => !document.body.innerText.includes("Loading..."), { timeout: 10000 });
       await new Promise((r) => setTimeout(r, 400));
       await audit(page, `${scheme} ${device}: ${name}`);
       if (name === "Retro") {
@@ -116,7 +118,8 @@ for (const scheme of ["dark", "light"]) {
           const id = p.split("/").pop();
           await fetch(`/api/v1/retros/${id}/reveal`, { method: "POST" }); // 400 once it is revealed
         }, path);
-        await page.reload({ waitUntil: "networkidle0" });
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.waitForFunction(() => !document.body.innerText.includes("Loading..."), { timeout: 10000 });
         await steps(" (revealed)");
       }
     }

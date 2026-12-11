@@ -63,12 +63,12 @@ type Server struct {
 	dummyHash func() string // hash verified for unknown emails to equalize login timing
 	limits    *limiters
 	writes    atomic.Uint64 // counts successful changes, so cached reports can tell they are stale
-	hub       *groomingHub  // live grooming sessions' subscribers
+	hub       *liveHub      // who is watching each live grooming session and retro
 }
 
 // New builds the HTTP handler.
 func New(d Deps) http.Handler {
-	s := &Server{Deps: d, limits: newLimiters(d.Limits), hub: newGroomingHub()}
+	s := &Server{Deps: d, limits: newLimiters(d.Limits), hub: newLiveHub()}
 	var once sync.Once
 	var hash string
 	s.dummyHash = func() string {
@@ -199,6 +199,7 @@ func New(d Deps) http.Handler {
 			r.Put("/projects/{key}/retro-settings", s.putRetroSettings)
 			r.Get("/grooming-sessions/{sessionID}", s.getGroomingSession)
 			r.Get("/grooming-sessions/{sessionID}/events", s.groomingEvents)
+			r.Get("/retros/{retroID}/events", s.retroEvents)
 			r.Patch("/grooming-sessions/{sessionID}", s.updateGroomingSession)
 			r.Delete("/grooming-sessions/{sessionID}", s.deleteGroomingSession)
 			r.Post("/grooming-sessions/{sessionID}/start", s.startGroomingSession)

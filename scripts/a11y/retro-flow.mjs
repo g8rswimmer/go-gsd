@@ -32,6 +32,11 @@ async function person(email) {
   await page.waitForFunction(() => document.querySelector("h1")?.textContent === "Projects");
   return page;
 }
+// A retro page holds a live stream open, so the network never goes idle: wait for the page itself instead.
+async function openRetro(page, url) {
+  await page.goto(url, { waitUntil: "domcontentloaded" });
+  await page.waitForSelector("button[role=tab]", { timeout: 10000 });
+}
 const text = (page) => page.evaluate(() => document.body.innerText);
 const waitText = (page, t, ms = 8000) =>
   page.waitForFunction((x) => document.body.innerText.toLowerCase().includes(x.toLowerCase()), { timeout: ms }, t);
@@ -84,7 +89,7 @@ try {
   must(true, "Bob recorded the sprint goal check");
 
   carol = await person("carol@demo.test");
-  await carol.goto(url, { waitUntil: "networkidle0" });
+  await openRetro(carol, url);
   await waitText(carol, "Say/do ratio");
   must((await text(carol)).includes("Not completed (2)"), "Carol sees the same sprint data");
   await carol.click("button[role=tab]::-p-text(Sprint goal)");
@@ -93,7 +98,7 @@ try {
   must(ct.includes("Onboarding slipped"), "Carol sees the goal check and its note");
   must(!ct.includes("Save goal check") && !ct.includes("Delete retro"), "Carol has no facilitator controls");
   // Write: each person's cards are hidden from the other until Bob reveals them.
-  await bob.goto(url, { waitUntil: "networkidle0" });
+  await openRetro(bob, url);
   await bob.click("button[role=tab]::-p-text(Write)");
   await waitText(bob, "Nobody else can see your cards");
   await bob.type('textarea[placeholder="Add a card to Keep doing"]', "Pairing is great");
@@ -102,7 +107,7 @@ try {
   must((await text(bob)).includes("Reveal cards"), "Bob, the facilitator, is offered Reveal cards");
   await shot(bob, "5-write-bob");
 
-  await carol.goto(url, { waitUntil: "networkidle0" });
+  await openRetro(carol, url);
   await carol.click("button[role=tab]::-p-text(Write)");
   await waitText(carol, "Nobody else can see your cards");
   await carol.type('textarea[placeholder="Add a card to Stop doing"]', "Too many status meetings");
@@ -119,9 +124,12 @@ try {
   await shot(carol, "6-write-carol");
 
   // Reveal, then Discuss: everyone sees every card with its author, and spends dots.
-  await bob.reload({ waitUntil: "networkidle0" });
-  await bob.click("button[role=tab]::-p-text(Write)");
+  // No reload: the retro is live, so Carol's card shows up on Bob's page by itself, and each sees the other here.
   await waitText(bob, "2 cards written so far");
+  await waitText(bob, "Here now:");
+  const here = await text(bob);
+  must(here.includes("Carol Contributor") && here.includes("Bob Maintainer"), "Bob's page lists who is here, Carol among them");
+  must(here.includes("Live") && !here.includes("Reconnecting"), "the page says it is live");
   await bob.click("button::-p-text(Reveal cards)");
   await waitText(bob, "cards are revealed");
   await bob.click("button[role=tab]::-p-text(Discuss)");
@@ -134,7 +142,7 @@ try {
   must(true, "Bob put a dot on a card");
   await shot(bob, "7-discuss-bob");
 
-  await carol.reload({ waitUntil: "networkidle0" });
+  // No reload for Carol either: the reveal reaches her page over the stream.
   await carol.click("button[role=tab]::-p-text(Discuss)");
   await waitText(carol, "dots left");
   const cd = await text(carol);
@@ -149,7 +157,7 @@ try {
   await shot(carol, "8-discuss-carol");
 
   // Actions: the review of the last retro (none yet), then actions as tickets, then close.
-  await bob.goto(url, { waitUntil: "networkidle0" });
+  await openRetro(bob, url);
   await bob.click("button[role=tab]::-p-text(Last actions)");
   await waitText(bob, "no earlier retro");
   must(true, "the first retro has no earlier actions to review");
@@ -178,13 +186,12 @@ try {
       await call("POST", `/retros/${retroId}/actions`, { title, assignee_id: carolId });
     }
   }, Number(url.split("/").pop()));
-  await bob.reload({ waitUntil: "networkidle0" });
-  await bob.click("button[role=tab]::-p-text(Actions)");
+  await bob.click("button[role=tab]::-p-text(Actions)"); // the three made above arrive over the stream
   await waitText(bob, "4 actions");
   must((await text(bob)).includes("more than the 3"), "four actions bring the soft warning, not a block");
   await shot(bob, "9-actions-bob");
 
-  await carol.goto(url, { waitUntil: "networkidle0" });
+  await openRetro(carol, url);
   await carol.click("button[role=tab]::-p-text(Actions)");
   await waitText(carol, "4 actions");
   const ca = await text(carol);
@@ -200,9 +207,9 @@ try {
   must(!(await text(bob)).includes("Add card"), "a closed retro has no card box");
   await shot(bob, "11-closed");
   // Carol sees it closed too, and still reads everything.
-  await carol.reload({ waitUntil: "networkidle0" });
+  // Carol does not reload: the stream tells her page, so the card box goes away by itself.
   await carol.click("button[role=tab]::-p-text(Write)");
-  await waitText(carol, "Too many status meetings");
+  await carol.waitForFunction(() => !document.body.innerText.includes("Add card") && document.body.innerText.includes("Too many status meetings"), { timeout: 8000 });
   must(!(await text(carol)).includes("Add card"), "Carol sees the closed retro read-only");
   // Remove the tickets the actions made, so the demo data is as it was.
   await bob.evaluate(async (retroId) => {
@@ -228,7 +235,7 @@ try {
   await waitText(bob, "Saved");
   await shot(bob, "4-settings");
 
-  await bob.goto(url, { waitUntil: "networkidle0" });
+  await openRetro(bob, url);
   await bob.click("button::-p-text(Delete retro)");
   await waitText(bob, "Start a retro for");
   must(true, "Bob deleted the retro");
