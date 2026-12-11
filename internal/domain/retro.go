@@ -144,3 +144,63 @@ type RetroBoard struct {
 	Cards    []RetroCard    `json:"cards"`
 	Pulse    RetroPulse     `json:"pulse"`
 }
+
+// RecommendedActions is how many actions a retro should agree. More is allowed;
+// the screens just say that teams rarely finish more than this.
+const RecommendedActions = 3
+
+// RetroActionLabel marks the tickets a retro creates.
+const RetroActionLabel = "retro"
+
+// How an action stands: done on time, done after its due date, still open, or open past its due date.
+const (
+	ActionDone     = "done"
+	ActionDoneLate = "done_late"
+	ActionOpen     = "open"
+	ActionOverdue  = "overdue"
+)
+
+// ActionState works out how an action ticket stands on the day today (UTC).
+func ActionState(resolvedAt *time.Time, due *time.Time, today time.Time) string {
+	if resolvedAt != nil {
+		if due != nil && resolvedAt.UTC().Truncate(24*time.Hour).After(due.UTC().Truncate(24*time.Hour)) {
+			return ActionDoneLate
+		}
+		return ActionDone
+	}
+	if due != nil && due.UTC().Truncate(24*time.Hour).Before(today.UTC().Truncate(24*time.Hour)) {
+		return ActionOverdue
+	}
+	return ActionOpen
+}
+
+// RetroAction is an action item: its ticket as it stands now, and where it came from.
+type RetroAction struct {
+	Key         string     `json:"key"`
+	Title       string     `json:"title"`
+	Assignee    *UserRef   `json:"assignee"`
+	Status      StatusRef  `json:"status"`
+	DueDate     *string    `json:"due_date"`
+	ResolvedAt  *time.Time `json:"resolved_at"`
+	State       string     `json:"state"`
+	Sprint      *string    `json:"sprint"` // the sprint the ticket is in now, if any
+	FromCard    *string    `json:"from_card"`
+	RetroID     int64      `json:"retro_id"`
+	RetroSprint string     `json:"retro_sprint"`
+	CreatedAt   time.Time  `json:"created_at"`
+}
+
+// PreviousRetro names the retro whose actions are being reviewed.
+type PreviousRetro struct {
+	ID     int64  `json:"id"`
+	Sprint string `json:"sprint"`
+	State  string `json:"state"`
+}
+
+// PreviousActions is the review at the start of a retro: what the last retro of the
+// project agreed, and what is still open from the retros before it.
+type PreviousActions struct {
+	Retro   *PreviousRetro `json:"retro"` // nil when the project had no earlier retro
+	Items   []RetroAction  `json:"items"`
+	Earlier []RetroAction  `json:"earlier_open"`
+}

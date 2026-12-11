@@ -549,3 +549,10 @@ main:focus { outline: none; }
 .reveal-bar p { margin: 0; flex: 1 1 18rem; }
 .pulse-options { border: 0; padding: 0; margin: 0.4rem 0; display: flex; flex-wrap: wrap; gap: 0.9rem; align-items: center; }
 .repeat-note { margin: 0.2rem 0; }
+
+.badge.action-done { border-color: var(--accent); color: var(--accent); }
+.badge.action-done_late { border-color: var(--warn); color: var(--warn); }
+.badge.action-overdue { border-color: var(--danger); color: var(--danger); }
+.block { display: block; }
+.warn { color: var(--warn); }
+.action-form { max-width: 44rem; }

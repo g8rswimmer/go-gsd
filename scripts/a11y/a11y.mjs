@@ -87,6 +87,11 @@ for (const scheme of ["dark", "light"]) {
             }
             await call("PUT", `/retros/${id}/pulse`, { score: 4 });
           }
+          // An action, so the Actions step has a table to audit.
+          if ((await (await call("GET", `/retros/${id}/actions`)).json()).items.length === 0) {
+            const owner = (await (await call("GET", "/projects/APP/members")).json()).items[0].user.id;
+            await call("POST", `/retros/${id}/actions`, { title: "Cut the status meetings to two a week", assignee_id: owner });
+          }
         }
       }
       return { active: `/p/WEB/grooming/${s.id}`, closed: app ? `/p/APP/grooming/${app.id}` : null, retro };
@@ -100,7 +105,7 @@ for (const scheme of ["dark", "light"]) {
       if (name === "Retro") {
         // Every step of the retro, before and after the reveal (the tabs not shown are hidden from the audit).
         const steps = async (when) => {
-          for (const tab of ["Write", "Discuss", "Sprint goal"]) {
+          for (const tab of ["Last actions", "Write", "Discuss", "Actions", "Sprint goal", "Close"]) {
             await page.click(`button[role=tab]::-p-text(${tab})`);
             await new Promise((r) => setTimeout(r, 300));
             await audit(page, `${scheme} ${device}: ${name}, ${tab}${when}`);

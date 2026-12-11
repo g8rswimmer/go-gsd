@@ -1666,6 +1666,96 @@ paths:
         "400": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+  /retros/{retroID}/actions:
+    get:
+      summary: The actions the retro agreed, with how each ticket stands today (anyone)
+      parameters: [{ $ref: "#/components/parameters/RetroID" }]
+      responses:
+        "200":
+          description: The retro's actions
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RetroActions" }
+        "404": { $ref: "#/components/responses/Problem" }
+    post:
+      summary: Create an action as a ticket and link it to the retro (maintainer)
+      description: |
+        The ticket is an ordinary one (type task unless told otherwise, label `retro`, the caller as reporter) with the
+        assignee and due date given. The due date defaults to today plus the project's `action_due_days`. `card_id` links
+        a revealed card, whose text is quoted in the description. `next_sprint` puts the ticket in the project's next
+        planned sprint (400 if there is none). Not allowed once the retro is closed. More than `recommended` actions is
+        allowed.
+      parameters: [{ $ref: "#/components/parameters/RetroID" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, assignee_id]
+              properties:
+                title: { type: string }
+                description: { type: string }
+                type: { type: string, enum: [task, bug, story] }
+                assignee_id: { type: integer, format: int64 }
+                due_date: { type: string, format: date }
+                card_id: { type: integer, format: int64 }
+                next_sprint: { type: boolean }
+      responses:
+        "201":
+          description: The retro's actions, including the new one
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RetroActions" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /retros/{retroID}/actions/{ticketKey}:
+    delete:
+      summary: Unlink an action from the retro; its ticket is kept (maintainer, until the retro closes)
+      parameters:
+        - { $ref: "#/components/parameters/RetroID" }
+        - { $ref: "#/components/parameters/TicketKey" }
+      responses:
+        "200":
+          description: The retro's actions
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RetroActions" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /retros/{retroID}/previous-actions:
+    get:
+      summary: The review that opens a retro (anyone)
+      description: |
+        The actions of the project's retro before this one, each done, done late, open, or overdue, and the actions of
+        still earlier retros that are not yet resolved.
+      parameters: [{ $ref: "#/components/parameters/RetroID" }]
+      responses:
+        "200":
+          description: The previous actions
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PreviousActions" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /retros/{retroID}/close:
+    post:
+      summary: Close the retro (maintainer)
+      description: |
+        Freezes the sprint data as the team saw it (`GET /retros/{id}/data` then returns that copy) and makes the cards,
+        dots, pulse, goal check, and action list read-only. The cards must have been revealed. Action tickets carry on as
+        ordinary tickets. There is no reopen.
+      parameters: [{ $ref: "#/components/parameters/RetroID" }]
+      responses:
+        "200":
+          description: The closed retro
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Retro" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
   /projects/{key}/retro-settings:
     get:
       summary: The project's retro settings (the defaults until changed)
@@ -2849,6 +2939,39 @@ components:
         created_at: { type: string, format: date-time }
         revealed_at: { type: string, format: date-time, nullable: true }
         closed_at: { type: string, format: date-time, nullable: true }
+    RetroAction:
+      type: object
+      properties:
+        key: { type: string }
+        title: { type: string }
+        assignee: { allOf: [{ $ref: "#/components/schemas/UserRef" }], nullable: true }
+        status: { $ref: "#/components/schemas/StatusRef" }
+        due_date: { type: string, format: date, nullable: true }
+        resolved_at: { type: string, format: date-time, nullable: true }
+        state: { type: string, enum: [done, done_late, open, overdue] }
+        sprint: { type: string, nullable: true, description: The sprint the ticket is in now }
+        from_card: { type: string, nullable: true, description: The card it came from }
+        retro_id: { type: integer, format: int64 }
+        retro_sprint: { type: string, description: The sprint of the retro that agreed it }
+        created_at: { type: string, format: date-time }
+    RetroActions:
+      type: object
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/RetroAction" } }
+        recommended: { type: integer, description: How many actions a retro should agree; more is allowed }
+    PreviousActions:
+      type: object
+      properties:
+        retro:
+          type: object
+          nullable: true
+          description: The earlier retro reviewed; null when the project has none
+          properties:
+            id: { type: integer, format: int64 }
+            sprint: { type: string }
+            state: { type: string, enum: [collecting, discussing, closed] }
+        items: { type: array, items: { $ref: "#/components/schemas/RetroAction" } }
+        earlier_open: { type: array, items: { $ref: "#/components/schemas/RetroAction" } }
     RetroRepeat:
       type: object
       properties:

@@ -102,6 +102,9 @@ var accessRules = map[string]rule{
 	"POST /retros/{retroID}/reveal":                                  {level: lvMaintainer},
 	"PUT /retros/{retroID}/votes/{cardID}":                           {level: lvContributor, missing: true},
 	"PUT /retros/{retroID}/pulse":                                    {level: lvContributor},
+	"POST /retros/{retroID}/actions":                                 {level: lvMaintainer},
+	"DELETE /retros/{retroID}/actions/{ticketKey}":                   {level: lvMaintainer, missing: true}, // the fixture ticket is not one of its actions
+	"POST /retros/{retroID}/close":                                   {level: lvMaintainer},
 	"PUT /projects/{key}/retro-settings":                             {level: lvMaintainer},
 	"POST /projects/{key}/grooming-sessions":                         {level: lvMaintainer},
 	"PATCH /grooming-sessions/{sessionID}":                           {level: lvMaintainer},

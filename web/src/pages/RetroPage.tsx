@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { GOAL_RESULTS, api, canEdit, canManageRetro, type GoalResult, type Retro } from "../api";
 import { RetroDataStep } from "../components/RetroData";
+import { ActionsStep, CloseStep, PreviousActionsStep } from "../components/RetroActions";
 import { DiscussStep, WriteStep, useBoard } from "../components/RetroCards";
 import { ScopeSummary, sprintDates } from "../components/SprintHeader";
 import { useProjectCtx } from "../project";
@@ -18,6 +19,7 @@ export function RetroPage() {
   const manage = canManageRetro(project);
   const write = canEdit(project);
   const ctl = useBoard(Number(retroID));
+  const actions = useLoad(() => api.retroActions(Number(retroID)), [retroID]);
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
 
@@ -75,9 +77,25 @@ export function RetroPage() {
         label="Retro steps"
         tabs={[
           { id: "data", label: "Sprint data", panel: <RetroDataStep retroId={r.id} version={r.version} /> },
+          { id: "previous", label: "Last actions", panel: <PreviousActionsStep retroId={r.id} /> },
           { id: "write", label: "Write", panel: <WriteStep retro={r} ctl={ctl} canWrite={write} manage={manage} onRetroChanged={retro.reload} /> },
-          { id: "discuss", label: "Discuss", panel: <DiscussStep retro={r} ctl={ctl} canWrite={write} manage={manage} onRetroChanged={retro.reload} /> },
+          {
+            id: "discuss",
+            label: "Discuss",
+            panel: (
+              <DiscussStep
+                retro={r} ctl={ctl} canWrite={write} manage={manage} onRetroChanged={retro.reload}
+                actionCount={actions.data?.items.length ?? 0} recommended={actions.data?.recommended ?? 3} onActionAdded={actions.reload}
+              />
+            ),
+          },
+          { id: "actions", label: "Actions", panel: <ActionsStep retro={r} manage={manage} actions={actions} /> },
           { id: "goal", label: "Sprint goal", panel: <GoalCheck retro={r} manage={manage} onSaved={retro.reload} /> },
+          {
+            id: "close",
+            label: "Close",
+            panel: <CloseStep retro={r} manage={manage} count={actions.data?.items.length ?? 0} onClosed={() => { retro.reload(); ctl.reload(); actions.reload(); }} />,
+          },
         ]}
       />
     </section>

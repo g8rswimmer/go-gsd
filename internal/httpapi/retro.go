@@ -3,7 +3,10 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+	"strings"
 	"time"
+
+	"github.com/go-chi/chi/v5"
 
 	"github.com/g8rswimmer/go-gsd/internal/auth"
 	"github.com/g8rswimmer/go-gsd/internal/domain"
@@ -383,4 +386,121 @@ func (s *Server) setRetroPulse(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.sendRetroBoard(w, r, t.ID)
+}
+
+// sendRetroActions answers with the retro's actions as they stand today.
+func (s *Server) sendRetroActions(w http.ResponseWriter, r *http.Request, id int64, status int) {
+	items, err := s.Store.RetroActions(r.Context(), s.OrgID, id, time.Now().UTC())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, status, map[string]any{"items": items, "recommended": domain.RecommendedActions})
+}
+
+func (s *Server) listRetroActions(w http.ResponseWriter, r *http.Request) {
+	t, _, ok := s.loadRetro(w, r)
+	if !ok {
+		return
+	}
+	s.sendRetroActions(w, r, t.ID, http.StatusOK)
+}
+
+// previousRetroActions is the review at the start of a retro.
+func (s *Server) previousRetroActions(w http.ResponseWriter, r *http.Request) {
+	t, _, ok := s.loadRetro(w, r)
+	if !ok {
+		return
+	}
+	prev, err := s.Store.PreviousRetroActions(r.Context(), s.OrgID, t.ID, time.Now().UTC())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, prev)
+}
+
+// addRetroAction creates an action item as a ticket and links it to the retro.
+func (s *Server) addRetroAction(w http.ResponseWriter, r *http.Request) {
+	t, p, ok := s.loadRetro(w, r)
+	if !ok || !s.authorize(w, r, p, auth.PermRetroManage) {
+		return
+	}
+	var req struct {
+		Title       string            `json:"title"`
+		Description string            `json:"description"`
+		Type        domain.TicketType `json:"type"`
+		AssigneeID  *int64            `json:"assignee_id"`
+		DueDate     *string           `json:"due_date"`
+		CardID      *int64            `json:"card_id"`
+		NextSprint  bool              `json:"next_sprint"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	if req.AssigneeID == nil {
+		problem(w, http.StatusBadRequest, "an action needs someone to own it: assignee_id is required")
+		return
+	}
+	if req.Type == "" {
+		req.Type = domain.TypeTask
+	}
+	if req.Type != domain.TypeTask && req.Type != domain.TypeBug && req.Type != domain.TypeStory {
+		problem(w, http.StatusBadRequest, "type must be task, bug, or story")
+		return
+	}
+	if err := firstErr(domain.ValidateTitle(req.Title), domain.ValidateText("description", req.Description)); err != nil {
+		badRequest(w, err)
+		return
+	}
+	if req.DueDate != nil {
+		if _, err := domain.ValidateDueDate(*req.DueDate); err != nil {
+			badRequest(w, err)
+			return
+		}
+	}
+	err := s.Store.AddRetroAction(r.Context(), s.OrgID, t.ID, store.RetroActionInput{
+		ActorID: userFrom(r.Context()).ID, Title: strings.TrimSpace(req.Title), Description: req.Description, Type: req.Type,
+		AssigneeID: *req.AssigneeID, DueDate: req.DueDate, CardID: req.CardID, NextSprint: req.NextSprint,
+	}, time.Now().UTC())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.sendRetroActions(w, r, t.ID, http.StatusCreated)
+}
+
+// removeRetroAction unlinks an action from the retro; its ticket is kept.
+func (s *Server) removeRetroAction(w http.ResponseWriter, r *http.Request) {
+	t, p, ok := s.loadRetro(w, r)
+	if !ok || !s.authorize(w, r, p, auth.PermRetroManage) {
+		return
+	}
+	n, ok := groomingTicketNumber(w, p, chi.URLParam(r, "ticketKey"))
+	if !ok {
+		return
+	}
+	if err := s.Store.RemoveRetroAction(r.Context(), s.OrgID, t.ID, p.ID, n); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.sendRetroActions(w, r, t.ID, http.StatusOK)
+}
+
+// closeRetro freezes the retro's sprint data and makes it read-only.
+func (s *Server) closeRetro(w http.ResponseWriter, r *http.Request) {
+	t, p, ok := s.loadRetro(w, r)
+	if !ok || !s.authorize(w, r, p, auth.PermRetroManage) {
+		return
+	}
+	if err := s.Store.CloseRetro(r.Context(), s.OrgID, t.ID, time.Now().UTC()); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	closed, _, err := s.Store.GetRetro(r.Context(), s.OrgID, t.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, closed)
 }

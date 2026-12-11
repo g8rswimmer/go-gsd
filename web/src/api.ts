@@ -599,6 +599,39 @@ export interface RetroBoard {
   cards: RetroCard[];
   pulse: RetroPulse;
 }
+export type ActionState = "done" | "done_late" | "open" | "overdue";
+export interface RetroAction {
+  key: string;
+  title: string;
+  assignee: UserRef | null;
+  status: StatusRef;
+  due_date: string | null;
+  resolved_at: string | null;
+  state: ActionState;
+  sprint: string | null;
+  from_card: string | null;
+  retro_id: number;
+  retro_sprint: string;
+  created_at: string;
+}
+export interface RetroActions {
+  items: RetroAction[];
+  recommended: number;
+}
+export interface PreviousActions {
+  retro: { id: number; sprint: string; state: Retro["state"] } | null;
+  items: RetroAction[];
+  earlier_open: RetroAction[];
+}
+export interface NewRetroAction {
+  title: string;
+  description: string;
+  type: "task" | "bug" | "story";
+  assignee_id: number;
+  due_date: string;
+  card_id: number | null;
+  next_sprint: boolean;
+}
 export interface Amount {
   count: number;
   points: number;
@@ -863,6 +896,11 @@ export const api = {
   mergeRetroCard: (id: number, cardId: number, into: number | null) => send<RetroBoard>("POST", `/retros/${id}/cards/${cardId}/merge`, { into }),
   setRetroDots: (id: number, cardId: number, dots: number) => send<RetroBoard>("PUT", `/retros/${id}/votes/${cardId}`, { dots }),
   setRetroPulse: (id: number, score: number | null) => send<RetroBoard>("PUT", `/retros/${id}/pulse`, { score }),
+  retroActions: (id: number) => get<RetroActions>(`/retros/${id}/actions`),
+  previousActions: (id: number) => get<PreviousActions>(`/retros/${id}/previous-actions`),
+  addRetroAction: (id: number, body: NewRetroAction) => send<RetroActions>("POST", `/retros/${id}/actions`, body),
+  removeRetroAction: (id: number, key: string) => send<RetroActions>("DELETE", `/retros/${id}/actions/${key}`),
+  closeRetro: (id: number) => send<Retro>("POST", `/retros/${id}/close`),
   retroSettings: (key: string) => get<RetroSettings>(`/projects/${key}/retro-settings`),
   saveRetroSettings: (key: string, patch: Partial<RetroSettings>) => send<RetroSettings>("PUT", `/projects/${key}/retro-settings`, patch),
   groomingSessions: (key: string) => items<GroomingSession>(`/projects/${key}/grooming-sessions`),
