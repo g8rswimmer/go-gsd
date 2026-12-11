@@ -537,3 +537,15 @@ main:focus { outline: none; }
 .retro-data .definitions { margin: 0.6rem 0 0; display: grid; gap: 0.5rem; }
 .retro-data .definitions dt { font-weight: 600; }
 .retro-data .definitions dd { margin: 0; }
+
+.retro-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0.9rem; align-items: start; }
+.retro-column .section-title { margin: 0 0 0.2rem; }
+.retro-cards, .retro-members, .repeat-options { list-style: none; margin: 0.5rem 0; padding: 0; display: grid; gap: 0.5rem; }
+.retro-card { border: 1px solid var(--border); border-radius: 6px; padding: 0.55rem 0.7rem; }
+.retro-card p { margin: 0 0 0.3rem; overflow-wrap: anywhere; }
+.retro-members { margin: 0.3rem 0 0.5rem 0.9rem; border-left: 2px solid var(--border); padding-left: 0.6rem; }
+.card-actions { gap: 0.4rem; align-items: center; margin-top: 0.3rem; }
+.reveal-bar { align-items: center; justify-content: space-between; }
+.reveal-bar p { margin: 0; flex: 1 1 18rem; }
+.pulse-options { border: 0; padding: 0; margin: 0.4rem 0; display: flex; flex-wrap: wrap; gap: 0.9rem; align-items: center; }
+.repeat-note { margin: 0.2rem 0; }

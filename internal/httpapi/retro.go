@@ -195,3 +195,192 @@ func (s *Server) putRetroSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, saved)
 }
+
+// sendRetroBoard answers with the retro's cards as the caller may see them.
+func (s *Server) sendRetroBoard(w http.ResponseWriter, r *http.Request, id int64) {
+	b, err := s.Store.RetroBoard(r.Context(), s.OrgID, id, userFrom(r.Context()).ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, b)
+}
+
+// retroBoard is the Write and Discuss steps: the caller's view of the cards and pulse.
+func (s *Server) retroBoard(w http.ResponseWriter, r *http.Request) {
+	t, _, ok := s.loadRetro(w, r)
+	if !ok {
+		return
+	}
+	s.sendRetroBoard(w, r, t.ID)
+}
+
+// retroEarlierCards lists the cards of earlier retros a card could be a repeat of.
+func (s *Server) retroEarlierCards(w http.ResponseWriter, r *http.Request) {
+	t, _, ok := s.loadRetro(w, r)
+	if !ok {
+		return
+	}
+	cards, err := s.Store.EarlierRetroCards(r.Context(), s.OrgID, t.ID, r.URL.Query().Get("column"))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": cards})
+}
+
+// retroWrite loads the retro and checks the caller may write in it (a contributor).
+func (s *Server) retroWrite(w http.ResponseWriter, r *http.Request) (domain.Retro, domain.Project, bool) {
+	t, p, ok := s.loadRetro(w, r)
+	if !ok || !s.authorize(w, r, p, auth.PermTicketWrite) {
+		return t, p, false
+	}
+	return t, p, true
+}
+
+// retroManager reports whether the caller facilitates retros in the project.
+func (s *Server) retroManager(w http.ResponseWriter, r *http.Request, p domain.Project) (manage, ok bool) {
+	role, ok := s.projectRole(w, r, p)
+	if !ok {
+		return false, false
+	}
+	return auth.Allowed(userFrom(r.Context()).Role, role, auth.PermRetroManage), true
+}
+
+func (s *Server) addRetroCard(w http.ResponseWriter, r *http.Request) {
+	t, _, ok := s.retroWrite(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Column string `json:"column"`
+		Body   string `json:"body"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	if _, err := s.Store.AddRetroCard(r.Context(), s.OrgID, t.ID, userFrom(r.Context()).ID, req.Column, req.Body); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.sendRetroBoard(w, r, t.ID)
+}
+
+// retroCardAction runs a change to one card, then answers with the caller's board.
+func (s *Server) retroCardAction(w http.ResponseWriter, r *http.Request, do func(t domain.Retro, cardID int64, manage bool) error) {
+	t, p, ok := s.retroWrite(w, r)
+	if !ok {
+		return
+	}
+	cardID, ok := pathID(w, r, "cardID")
+	if !ok {
+		return
+	}
+	manage, ok := s.retroManager(w, r, p)
+	if !ok {
+		return
+	}
+	if err := do(t, cardID, manage); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.sendRetroBoard(w, r, t.ID)
+}
+
+func (s *Server) editRetroCard(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Body string `json:"body"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	s.retroCardAction(w, r, func(t domain.Retro, cardID int64, _ bool) error {
+		return s.Store.EditRetroCard(r.Context(), s.OrgID, t.ID, cardID, userFrom(r.Context()).ID, req.Body)
+	})
+}
+
+func (s *Server) deleteRetroCard(w http.ResponseWriter, r *http.Request) {
+	s.retroCardAction(w, r, func(t domain.Retro, cardID int64, manage bool) error {
+		return s.Store.DeleteRetroCard(r.Context(), s.OrgID, t.ID, cardID, userFrom(r.Context()).ID, manage)
+	})
+}
+
+// setRetroCardRepeat marks a card as a repeat of an earlier one: {"repeat_of": cardID|null}.
+func (s *Server) setRetroCardRepeat(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		RepeatOf *int64 `json:"repeat_of"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	s.retroCardAction(w, r, func(t domain.Retro, cardID int64, manage bool) error {
+		return s.Store.SetRetroCardRepeat(r.Context(), s.OrgID, t.ID, cardID, userFrom(r.Context()).ID, manage, req.RepeatOf)
+	})
+}
+
+func (s *Server) revealRetro(w http.ResponseWriter, r *http.Request) {
+	t, p, ok := s.loadRetro(w, r)
+	if !ok || !s.authorize(w, r, p, auth.PermRetroManage) {
+		return
+	}
+	if err := s.Store.RevealRetro(r.Context(), s.OrgID, t.ID); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.sendRetroBoard(w, r, t.ID)
+}
+
+// mergeRetroCard groups a card under another, or splits it off: {"into": cardID|null}.
+func (s *Server) mergeRetroCard(w http.ResponseWriter, r *http.Request) {
+	t, p, ok := s.loadRetro(w, r)
+	if !ok || !s.authorize(w, r, p, auth.PermRetroManage) {
+		return
+	}
+	cardID, ok := pathID(w, r, "cardID")
+	if !ok {
+		return
+	}
+	var req struct {
+		Into *int64 `json:"into"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	if err := s.Store.MergeRetroCard(r.Context(), s.OrgID, t.ID, cardID, req.Into); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.sendRetroBoard(w, r, t.ID)
+}
+
+// setRetroDots sets the caller's dots on a card: {"dots": n}; zero takes them off.
+func (s *Server) setRetroDots(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Dots int `json:"dots"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	s.retroCardAction(w, r, func(t domain.Retro, cardID int64, _ bool) error {
+		return s.Store.SetRetroDots(r.Context(), s.OrgID, t.ID, cardID, userFrom(r.Context()).ID, req.Dots)
+	})
+}
+
+// setRetroPulse records the caller's team health score: {"score": 1..5|null}.
+func (s *Server) setRetroPulse(w http.ResponseWriter, r *http.Request) {
+	t, _, ok := s.retroWrite(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Score *int `json:"score"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	if err := s.Store.SetRetroPulse(r.Context(), s.OrgID, t.ID, userFrom(r.Context()).ID, req.Score); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.sendRetroBoard(w, r, t.ID)
+}

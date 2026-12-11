@@ -560,6 +560,45 @@ export interface Retro {
   revealed_at: string | null;
   closed_at: string | null;
 }
+export type RetroColumn = "keep" | "stop" | "start";
+export const RETRO_COLUMNS: { value: RetroColumn; label: string }[] = [
+  { value: "keep", label: "Keep doing" },
+  { value: "stop", label: "Stop doing" },
+  { value: "start", label: "Start doing" },
+];
+export interface RetroRepeat {
+  card_id: number;
+  body: string;
+  sprint: string;
+}
+export interface RetroCard {
+  id: number;
+  column: RetroColumn;
+  body: string;
+  /** Null until the reveal, except on your own cards. */
+  author: UserRef | null;
+  mine: boolean;
+  merged_into: number | null;
+  repeat_of: RetroRepeat | null;
+  votes: number;
+  my_dots: number;
+  created_at: string;
+}
+export interface RetroPulse {
+  enabled: boolean;
+  answers: number;
+  /** Present once three people have answered. */
+  average: number | null;
+  mine: number | null;
+}
+export interface RetroBoard {
+  state: Retro["state"];
+  dots_per_person: number;
+  dots_left: number;
+  counts: Record<RetroColumn, number>;
+  cards: RetroCard[];
+  pulse: RetroPulse;
+}
 export interface Amount {
   count: number;
   points: number;
@@ -813,6 +852,17 @@ export const api = {
   deleteRetro: (id: number) => send<void>("DELETE", `/retros/${id}`),
   setRetroGoal: (id: number, result: GoalResult | null, note: string) => send<Retro>("PUT", `/retros/${id}/goal`, { result, note }),
   retroData: (id: number) => get<RetroData>(`/retros/${id}/data`),
+  retroBoard: (id: number) => get<RetroBoard>(`/retros/${id}/board`),
+  earlierCards: (id: number, column: RetroColumn) => items<RetroRepeat>(`/retros/${id}/earlier-cards?column=${column}`),
+  addRetroCard: (id: number, column: RetroColumn, body: string) => send<RetroBoard>("POST", `/retros/${id}/cards`, { column, body }),
+  editRetroCard: (id: number, cardId: number, body: string) => send<RetroBoard>("PATCH", `/retros/${id}/cards/${cardId}`, { body }),
+  deleteRetroCard: (id: number, cardId: number) => send<RetroBoard>("DELETE", `/retros/${id}/cards/${cardId}`),
+  setCardRepeat: (id: number, cardId: number, repeatOf: number | null) =>
+    send<RetroBoard>("PUT", `/retros/${id}/cards/${cardId}/repeat`, { repeat_of: repeatOf }),
+  revealRetro: (id: number) => send<RetroBoard>("POST", `/retros/${id}/reveal`),
+  mergeRetroCard: (id: number, cardId: number, into: number | null) => send<RetroBoard>("POST", `/retros/${id}/cards/${cardId}/merge`, { into }),
+  setRetroDots: (id: number, cardId: number, dots: number) => send<RetroBoard>("PUT", `/retros/${id}/votes/${cardId}`, { dots }),
+  setRetroPulse: (id: number, score: number | null) => send<RetroBoard>("PUT", `/retros/${id}/pulse`, { score }),
   retroSettings: (key: string) => get<RetroSettings>(`/projects/${key}/retro-settings`),
   saveRetroSettings: (key: string, patch: Partial<RetroSettings>) => send<RetroSettings>("PUT", `/projects/${key}/retro-settings`, patch),
   groomingSessions: (key: string) => items<GroomingSession>(`/projects/${key}/grooming-sessions`),

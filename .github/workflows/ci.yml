@@ -88,6 +88,7 @@ jobs:
           make demo-grooming-ui
           make demo-retro
           make demo-retro-data
+          make demo-retro-cards
           make demo-retro-ui
       - name: Accessibility audit
         run: make a11y
