@@ -68,21 +68,21 @@ The new routes (`/actions`, `/actions/{ticketKey}`, `/previous-actions`, `/close
 
 | Check | Requirement | Pass |
 |-------|-------------|------|
-| The retro page has Last actions, Actions, and Close tabs beside the earlier ones | FR-69 | |
-| Only the facilitator creates actions; each needs an owner and a due date; an epic is refused | FR-72 | |
-| An action is an ordinary ticket labelled `retro`, with the card quoted and a link back to the retro | FR-72 | |
-| The due date defaults to today plus the project's "due in N days" and can be changed | FR-72 | |
-| An action can go straight into the next planned sprint (refused if there is none) | FR-72 | |
-| More than three actions gives a warning, not a block | FR-72 | |
-| Actions show on the backlog and tickets list, are reminded when due, and escalate when overdue | FR-72, FR-46 | |
-| Unlinking an action keeps its ticket; a retro with actions cannot be deleted | FR-72 | |
-| The first retro of a project has no actions to review; the next one shows the last retro's, each done, done late, open, or overdue | FR-73 | |
-| Actions still open from earlier retros are listed too | FR-73 | |
-| Closing needs the reveal first, freezes the sprint data, and cannot be undone | FR-70 | |
-| A closed retro refuses new cards, dots, pulse, goal changes, and actions, but everyone can still read it | FR-69 | |
-| Deleting a sprint's ticket after close does not change the retro's data | FR-70 | |
-| `make a11y` passes on the new steps | NFR-6 | |
-| The new routes are in the access audit and `api/openapi.yaml` | definition of done | |
+| The retro page has Last actions, Actions, and Close tabs beside the earlier ones | FR-69 | Y |
+| Only the facilitator creates actions; each needs an owner and a due date; an epic is refused | FR-72 | Y |
+| An action is an ordinary ticket labelled `retro`, with the card quoted and a link back to the retro | FR-72 | Y |
+| The due date defaults to today plus the project's "due in N days" and can be changed | FR-72 | Y |
+| An action can go straight into the next planned sprint (refused if there is none) | FR-72 | Y |
+| More than three actions gives a warning, not a block | FR-72 | Y |
+| Actions show on the backlog and tickets list, are reminded when due, and escalate when overdue | FR-72, FR-46 | Y |
+| Unlinking an action keeps its ticket; a retro with actions cannot be deleted | FR-72 | Y |
+| The first retro of a project has no actions to review; the next one shows the last retro's, each done, done late, open, or overdue | FR-73 | Y |
+| Actions still open from earlier retros are listed too | FR-73 | Y |
+| Closing needs the reveal first, freezes the sprint data, and cannot be undone | FR-70 | Y |
+| A closed retro refuses new cards, dots, pulse, goal changes, and actions, but everyone can still read it | FR-69 | Y |
+| Deleting a sprint's ticket after close does not change the retro's data | FR-70 | Y |
+| `make a11y` passes on the new steps | NFR-6 | Y |
+| The new routes are in the access audit and `api/openapi.yaml` | definition of done | Y |
 
 ## Known limitations
 
