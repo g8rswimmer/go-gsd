@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { RETRO_COLUMNS, api, type Retro, type RetroBoard, type RetroCard, type RetroColumn } from "../api";
 import { ErrorNote, Modal, errorMessage } from "../ui";
+import { CardActionDialog } from "./RetroActions";
 
 const plural = (n: number, one: string) => `${n} ${n === 1 ? one : one + "s"}`;
 const label = (c: RetroColumn) => RETRO_COLUMNS.find((x) => x.value === c)?.label ?? c;
@@ -70,6 +71,14 @@ interface StepProps {
   manage: boolean;
   /** Called when a change alters the retro itself (the reveal), so the page header follows. */
   onRetroChanged: () => void;
+}
+
+interface DiscussProps extends StepProps {
+  /** Actions agreed so far, and how many are recommended, for the soft warning. */
+  actionCount: number;
+  recommended: number;
+  /** Called after a card is turned into an action. */
+  onActionAdded: () => void;
 }
 
 function RefreshBar({ ctl }: { ctl: BoardCtl }) {
@@ -272,7 +281,7 @@ function Pulse({ retro, ctl, board, canWrite }: { retro: Retro; ctl: BoardCtl; b
 }
 
 /** Step 4: after the reveal, group similar cards and spend dots. */
-export function DiscussStep({ retro, ctl, canWrite, manage, onRetroChanged }: StepProps) {
+export function DiscussStep({ retro, ctl, canWrite, manage, onRetroChanged, actionCount, recommended, onActionAdded }: DiscussProps) {
   const { board } = ctl;
   if (!board) return <p className="muted">{ctl.error ?? "Loading..."}</p>;
   if (board.state === "collecting") {
@@ -300,15 +309,19 @@ export function DiscussStep({ retro, ctl, canWrite, manage, onRetroChanged }: St
       <RefreshBar ctl={ctl} />
       <div className="retro-columns">
         {RETRO_COLUMNS.map((col) => (
-          <DiscussColumn key={col.value} retro={retro} ctl={ctl} board={board} column={col.value} canWrite={canWrite && open} manage={manage && open} />
+          <DiscussColumn key={col.value} retro={retro} ctl={ctl} board={board} column={col.value} canWrite={canWrite && open} manage={manage && open} actionCount={actionCount} recommended={recommended} onActionAdded={onActionAdded} />
         ))}
       </div>
     </div>
   );
 }
 
-function DiscussColumn({ retro, ctl, board, column, canWrite, manage }: { retro: Retro; ctl: BoardCtl; board: RetroBoard; column: RetroColumn; canWrite: boolean; manage: boolean }) {
+function DiscussColumn({ retro, ctl, board, column, canWrite, manage, actionCount, recommended, onActionAdded }: {
+  retro: Retro; ctl: BoardCtl; board: RetroBoard; column: RetroColumn; canWrite: boolean; manage: boolean;
+  actionCount: number; recommended: number; onActionAdded: () => void;
+}) {
   const [repeating, setRepeating] = useState<RetroCard | null>(null);
+  const [acting, setActing] = useState<RetroCard | null>(null);
   const inColumn = board.cards.filter((c) => c.column === column);
   const heads = inColumn.filter((c) => c.merged_into === null).sort((a, b) => b.votes - a.votes || a.id - b.id);
   const members = (id: number) => inColumn.filter((c) => c.merged_into === id);
@@ -363,6 +376,7 @@ function DiscussColumn({ retro, ctl, board, column, canWrite, manage }: { retro:
                     {heads.filter((h) => h.id !== c.id).map((h) => <option key={h.id} value={h.id}>{clip(h.body)}</option>)}
                   </select>
                 )}
+                {manage && <button type="button" className="secondary" onClick={() => setActing(c)}>Make an action</button>}
                 {manage && <button type="button" className="secondary" onClick={() => void ctl.run(() => api.deleteRetroCard(retro.id, c.id))}>Delete</button>}
               </div>
             )}
@@ -370,6 +384,12 @@ function DiscussColumn({ retro, ctl, board, column, canWrite, manage }: { retro:
         ))}
       </ul>
       {repeating && <RepeatPicker retro={retro} ctl={ctl} card={repeating} onClose={() => setRepeating(null)} />}
+      {acting && (
+        <CardActionDialog
+          retro={retro} cardId={acting.id} cardBody={acting.body} count={actionCount} recommended={recommended}
+          onClose={() => setActing(null)} onDone={onActionAdded}
+        />
+      )}
     </section>
   );
 }

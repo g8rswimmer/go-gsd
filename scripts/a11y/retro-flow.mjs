@@ -44,6 +44,12 @@ try {
   while ((await bob.$$("tbody tr")).length > 0) {
     await bob.click("tbody tr a");
     await waitText(bob, "Delete retro");
+    // A retro with actions cannot be deleted: remove the tickets an earlier run made first.
+    await bob.evaluate(async () => {
+      const id = location.pathname.split("/").pop();
+      const list = (await (await fetch(`/api/v1/retros/${id}/actions`)).json()).items;
+      for (const a of list) await fetch(`/api/v1/tickets/${a.key}`, { method: "DELETE" });
+    });
     await bob.click("button::-p-text(Delete retro)");
     await waitText(bob, "Start a retro for");
   }
@@ -141,6 +147,68 @@ try {
   await waitText(carol, "You have 0 of 3 dots left");
   must(await carol.$eval('button[aria-label^="Add a dot to: Pairing"]', (b) => b.disabled), "with no dots left the plus buttons are disabled");
   await shot(carol, "8-discuss-carol");
+
+  // Actions: the review of the last retro (none yet), then actions as tickets, then close.
+  await bob.goto(url, { waitUntil: "networkidle0" });
+  await bob.click("button[role=tab]::-p-text(Last actions)");
+  await waitText(bob, "no earlier retro");
+  must(true, "the first retro has no earlier actions to review");
+  await bob.click("button[role=tab]::-p-text(Discuss)");
+  await waitText(bob, "Make an action");
+  await bob.click("button::-p-text(Make an action)");
+  await waitText(bob, "Make this an action");
+  await bob.waitForFunction(() => [...(document.querySelector(".action-form select")?.options ?? [])].some((o) => o.text === "Carol Contributor"));
+  await bob.$eval(".action-form select", (sel) => {
+    const o = [...sel.options].find((x) => x.text === "Carol Contributor");
+    sel.value = o.value;
+    sel.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await bob.click("button::-p-text(Create action)");
+  await bob.waitForFunction(() => !document.body.innerText.includes("Make this an action"));
+  await bob.click("button[role=tab]::-p-text(Actions)");
+  await waitText(bob, "1 action");
+  const at = await text(bob);
+  must(at.includes("Carol Contributor") && at.includes("From the card “Pairing is great”") && at.includes("Open"), "the card became an action owned by Carol");
+  // Three more through the API, to pass the recommended three.
+  await bob.evaluate(async (retroId) => {
+    const call = (m, p, b) => fetch("/api/v1" + p, { method: m, headers: { "Content-Type": "application/json" }, body: b ? JSON.stringify(b) : undefined }).then((r) => r.json());
+    const members = (await call("GET", "/projects/APP/members")).items;
+    const carolId = members.find((m) => m.user.name === "Carol Contributor").user.id;
+    for (const title of ["Write the on-call runbook", "Fix the flaky login test", "Pair on reviews"]) {
+      await call("POST", `/retros/${retroId}/actions`, { title, assignee_id: carolId });
+    }
+  }, Number(url.split("/").pop()));
+  await bob.reload({ waitUntil: "networkidle0" });
+  await bob.click("button[role=tab]::-p-text(Actions)");
+  await waitText(bob, "4 actions");
+  must((await text(bob)).includes("more than the 3"), "four actions bring the soft warning, not a block");
+  await shot(bob, "9-actions-bob");
+
+  await carol.goto(url, { waitUntil: "networkidle0" });
+  await carol.click("button[role=tab]::-p-text(Actions)");
+  await waitText(carol, "4 actions");
+  const ca = await text(carol);
+  must(!ca.includes("New action") && !ca.includes("Remove"), "Carol sees the actions but cannot add or remove them");
+  await shot(carol, "10-actions-carol");
+
+  await bob.click("button[role=tab]::-p-text(Close)");
+  await waitText(bob, "There is no reopening");
+  await bob.click("button::-p-text(Close retro)");
+  await waitText(bob, "was closed");
+  must((await text(bob)).includes("Closed"), "Bob closed the retro and the header says so");
+  await bob.click("button[role=tab]::-p-text(Write)");
+  must(!(await text(bob)).includes("Add card"), "a closed retro has no card box");
+  await shot(bob, "11-closed");
+  // Carol sees it closed too, and still reads everything.
+  await carol.reload({ waitUntil: "networkidle0" });
+  await carol.click("button[role=tab]::-p-text(Write)");
+  await waitText(carol, "Too many status meetings");
+  must(!(await text(carol)).includes("Add card"), "Carol sees the closed retro read-only");
+  // Remove the tickets the actions made, so the demo data is as it was.
+  await bob.evaluate(async (retroId) => {
+    const list = (await (await fetch(`/api/v1/retros/${retroId}/actions`)).json()).items;
+    for (const a of list) await fetch(`/api/v1/tickets/${a.key}`, { method: "DELETE" });
+  }, Number(url.split("/").pop()));
 
   await carol.goto(BASE + "/p/APP/retros", { waitUntil: "networkidle0" });
   must(!(await text(carol)).includes("Start retro"), "Carol is not offered Start retro");

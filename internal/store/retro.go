@@ -143,16 +143,28 @@ func (s *Store) SetRetroGoal(ctx context.Context, orgID, id int64, result *strin
 	return t, err
 }
 
-// DeleteRetro removes a retro. (Once retros carry action items, one that has any is kept.)
+// DeleteRetro removes a retro that has no actions; unlink them first (their tickets stay).
 func (s *Store) DeleteRetro(ctx context.Context, orgID, id int64) error {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM retros WHERE id = $1 AND org_id = $2`, id, orgID)
-	if err != nil {
-		return fmt.Errorf("delete retro: %w", err)
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return s.inTx(ctx, func(tx txn) error {
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM retros WHERE id = $1 AND org_id = $2 FOR UPDATE`, id, orgID); err != nil {
+			return err
+		}
+		var actions int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM retro_actions WHERE retro_id = $1`, id).Scan(&actions); err != nil {
+			return err
+		}
+		if actions > 0 {
+			return invalidf("a retro with actions cannot be deleted; remove its actions first")
+		}
+		tag, err := tx.Exec(ctx, `DELETE FROM retros WHERE id = $1 AND org_id = $2`, id, orgID)
+		if err != nil {
+			return fmt.Errorf("delete retro: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
 }
 
 // GetRetroSettings returns a project's retro settings, or the defaults.

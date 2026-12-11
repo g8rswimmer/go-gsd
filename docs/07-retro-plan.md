@@ -2,7 +2,7 @@
 
 ## Status
 
-Milestones 1 to 3 are built (M1, the retro shell: migration `00014_retro`, create, list, delete, goal check, retro settings, and the screens; M2, the sprint data: `GET /retros/{id}/data`, `internal/metrics/sprint.go`, the Sprint data step; M3, write, reveal, vote: migration `00015_retro_cards`, `GET /retros/{id}/board` and the card, reveal, merge, dots, and pulse routes, the Write and Discuss steps). Later milestones are not. Written after Phase 7 (grooming, tag `demo-phase-7`). All decisions are confirmed, including the nine defaults at the end under "Confirmed decisions". Changes from the plan as it is built:
+Milestones 1 to 4 are built (M1, the retro shell: migration `00014_retro`, create, list, delete, goal check, retro settings, and the screens; M2, the sprint data: `GET /retros/{id}/data`, `internal/metrics/sprint.go`, the Sprint data step; M3, write, reveal, vote: migration `00015_retro_cards`, `GET /retros/{id}/board` and the card, reveal, merge, dots, and pulse routes, the Write and Discuss steps; M4, actions and close: migration `00016_retro_actions`, `GET`/`POST /retros/{id}/actions`, `DELETE .../actions/{ticketKey}`, `GET .../previous-actions`, `POST .../close`, and the Last actions, Actions, and Close steps). Later milestones are not. Written after Phase 7 (grooming, tag `demo-phase-7`). All decisions are confirmed, including the nine defaults at the end under "Confirmed decisions". Changes from the plan as it is built:
 
 - **One migration per milestone**, not one for the phase (P96). `00014_retro` holds the retro and the project settings; cards, votes, the pulse, and actions get their own migrations in M3 and M4.
 - **The retro page has no step tabs in M1.** With only the overview and the goal check built, tabs would be a single tab; they arrive with M2, which has two: **Sprint data** and **Sprint goal**. The goal check moves to its own tab until the Write step exists (M3), where the plan puts it.
@@ -13,6 +13,11 @@ Milestones 1 to 3 are built (M1, the retro shell: migration `00014_retro`, creat
 - **Before the reveal not even the facilitator can see, delete, or mark another person's card;** after it the facilitator may delete or mark any card. A card of someone else's before the reveal answers 404 so its existence is not confirmed.
 - **Merging is within a column**, into the card that heads a group; a merged card's own group and its dots go with it. Dots go on a group head only.
 - **`GET /retros/{id}/earlier-cards?column=` is new:** it lists revealed cards of the project's earlier retros so a card can be marked as a repeat.
+- **M4 closes from `discussing` only,** so the cards must have been revealed. The sprint data is computed and frozen at that moment (not when the sprint closes); the frozen copy is the existing `retros.metrics`.
+- **A card can become an action only after the reveal;** an action needs an owner (400 without one) and a due date (the request's, else today plus the project's days, in UTC). `next_sprint` picks the project's first planned sprint by start date, then id, and is refused if there is none.
+- **Unlinking is allowed only while the retro is open,** and a retro with actions cannot be deleted (unlink them first). The action list answers with `recommended: 3` so the screens can warn without a limit.
+- **The previous retro is the project's retro created just before this one,** whatever its state; "still open from earlier retros" lists unresolved action tickets from retros before that.
+- **Close is a tab (Close), not only a button,** so the confirmation and what it does are written out; the tab order is Sprint data, Last actions, Write, Discuss, Actions, Sprint goal, Close.
 - **The trend is built from one query per project** (closed sprints' frozen snapshots), so it costs the same whether the project has 6 or 26 closed sprints.
 
 ## Context
