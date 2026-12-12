@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { Link, NavLink, Outlet, useParams, useSearchParams } from "react-router-dom";
-import { canEdit, canViewSettings } from "../api";
+import { Outlet, useParams, useSearchParams } from "react-router-dom";
+import { canEdit } from "../api";
 import { NewTicketForm } from "../components/NewTicketForm";
 import { useProjectData } from "../project";
 import { TICKET_PARAM, TicketLink, useCloseTicket } from "../ticketLink";
@@ -8,7 +8,7 @@ import { ErrorNote, Modal } from "../ui";
 import { TicketDetail } from "./TicketPage";
 
 /**
- * Header, navigation, and shared data for the project's working pages: the
+ * Header and shared data for the project's working pages: the
  * board, the backlog, and the ticket list. (Settings is its own page.) A ticket
  * named in ?ticket= opens in a modal over whichever page is showing.
  */
@@ -29,7 +29,6 @@ export function ProjectLayout() {
 
   return (
     <main className="wide board-wide">
-      <p className="crumbs"><Link to="/">Projects</Link> / {p.key}</p>
       <div className="page-head">
         <h1>
           {p.name} <span className="muted">({p.key})</span>
@@ -38,17 +37,8 @@ export function ProjectLayout() {
           {canEdit(p) && (
             <button onClick={() => { setCreated(null); setCreating(true); }}>New ticket</button>
           )}
-          {canViewSettings(p) && <Link className="button" to={`/p/${p.key}/settings`}>Settings</Link>}
         </div>
       </div>
-      <nav className="subnav" aria-label="Project">
-        <NavLink to={`/p/${p.key}`} end>Board</NavLink>
-        <NavLink to={`/p/${p.key}/backlog`}>Backlog</NavLink>
-        <NavLink to={`/p/${p.key}/grooming`}>Grooming</NavLink>
-        <NavLink to={`/p/${p.key}/retros`}>Retros</NavLink>
-        <NavLink to={`/p/${p.key}/tickets`}>All tickets</NavLink>
-        <NavLink to={`/p/${p.key}/reports`}>Reports</NavLink>
-      </nav>
       {!canEdit(p) && (
         <p className="muted">You can view this project but not change it. Ask a project admin for access.</p>
       )}
