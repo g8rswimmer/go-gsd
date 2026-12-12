@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.3.0: sidebar navigation and pinned headers
+
+Two web UI changes; no API, database, or configuration changes.
+
+### What changed
+
+- **A sidebar replaces the stacked navigation.** Projects, All-project reports and People (admins) are under Workspace. Inside a project, a project switcher, Board, Backlog, Grooming, Retros, All tickets, Project reports and Settings are under Project, so the project tab strip, the settings side menu and the reports tab strip are gone. Project reports and Settings open in place. The sidebar collapses to an icon rail (remembered per browser) and is a drawer on narrow screens. The two "Reports" links are now named **All-project reports** and **Project reports**. Routes are unchanged.
+- **Headers stay in view.** The top bar, page titles with their breadcrumbs, and each page's toolbar (ticket filters, report filters, retro tabs, the grooming session header) are pinned while the page scrolls.
+- **Content scrolls on its own.** Tables scroll in their own box with a pinned header row, board columns scroll with a pinned column title, the grooming queue scrolls inside the page (which no longer scrolls), and each retro tab scrolls under its pinned header.
+- **Retro page.** The "The sprint" overview card is removed (its figures are on the Sprint data tab) and the sprint goal is shown on the header line instead.
+- **All-project reports** now has the same side padding as other pages.
+
+### Known limitations
+
+- On a short window the pinned area takes a large share of the screen; the filter bars are the tallest part.
+- A long table inside a retro tab can have its own scroll box inside the tab's scroll area.
+
 ## Unreleased: Phase 8, sprint retrospective
 
 Look back on a sprint together (FR-69 to FR-77). Design and milestones: [docs/07-retro-plan.md](docs/07-retro-plan.md); the end-to-end script is [docs/demos/phase-8.md](docs/demos/phase-8.md).
