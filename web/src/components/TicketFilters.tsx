@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { TICKET_TYPES, api, canConfigure, canEdit, type Component, type Project, type SavedFilter, type Status, type Team, type User } from "../api";
-import { ErrorNote, Field, Modal, errorMessage, todayLocal, useLoad } from "../ui";
+import { ErrorNote, Field, Modal, Pin, errorMessage, todayLocal, useLoad } from "../ui";
 
 /** The query parameters that make up a ticket filter (also what a saved filter stores). */
 export const FILTER_KEYS = [
@@ -39,6 +39,7 @@ export function TicketFilters({
   params,
   onChange,
   hideStatus = false,
+  heading,
 }: {
   project: Project;
   statuses: Status[];
@@ -48,6 +49,8 @@ export function TicketFilters({
   params: URLSearchParams;
   onChange: (next: URLSearchParams) => void;
   hideStatus?: boolean;
+  /** A page heading that is pinned together with the filters, so the two never part as the page scrolls. */
+  heading?: ReactNode;
 }) {
   const epics = useLoad(
     () => api.tickets(project.key, new URLSearchParams({ type: "epic", limit: "100" })).then((r) => r.items),
@@ -98,6 +101,8 @@ export function TicketFilters({
   const deletable = active && (active.mine || (active.shared && canConfigure(project)));
 
   return (
+    <Pin level="bar">
+    {heading}
     <div className="filters-block">
       <form className="row filters" onSubmit={(e) => e.preventDefault()} role="search" aria-label="Filter tickets">
         <Field label="Search">
@@ -208,6 +213,7 @@ export function TicketFilters({
         </Modal>
       )}
     </div>
+    </Pin>
   );
 }
 

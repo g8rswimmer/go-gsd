@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
-import { ErrorNote, Field, ScrollRegion, errorMessage, useLoad } from "../ui";
+import { ErrorNote, Field, ScrollRegion, errorMessage, useLoad, Pin } from "../ui";
 
 const roleLabel = (r: string) => (r === "project_admin" ? "project admin" : r);
 
@@ -26,7 +26,7 @@ export function Projects() {
 
   return (
     <main>
-      <h1>Projects</h1>
+      <Pin level="head"><h1>Projects</h1></Pin>
       <ErrorNote error={projects.error} />
       {projects.loading && <p className="muted">Loading...</p>}
       {projects.data && projects.data.length === 0 && <p className="muted">No projects yet. Create the first one below.</p>}

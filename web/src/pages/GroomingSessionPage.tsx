@@ -15,7 +15,7 @@ import { PokerDeck, VoteResults } from "../components/Poker";
 import { Viewers } from "../components/Viewers";
 import { useProjectCtx } from "../project";
 import { TicketLink } from "../ticketLink";
-import { ErrorNote, Field, Modal, StatusBadge, errorMessage } from "../ui";
+import { ErrorNote, Field, Modal, Pin, StatusBadge, errorMessage, useFillWindow } from "../ui";
 import { useGrooming } from "../useGrooming";
 import { usePagedTickets } from "../usePagedTickets";
 import { GroomingStateBadge } from "./GroomingList";
@@ -44,6 +44,7 @@ export function GroomingSessionPage() {
   const [selected, setSelected] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  const fill = useFillWindow<HTMLDivElement>();
 
   const d = g.data;
   const manage = canManageGrooming(project);
@@ -64,6 +65,7 @@ export function GroomingSessionPage() {
   const open = d.state !== "closed";
   return (
     <section aria-labelledby="session-title">
+      <Pin level="bar">
       <p className="crumbs"><Link to={`/p/${project.key}/grooming`}>Grooming</Link> / {d.name}</p>
       <div className="sprint-section-head">
         <div>
@@ -89,6 +91,7 @@ export function GroomingSessionPage() {
           {manage && d.state !== "active" && <DeleteButton id={id} projectKey={project.key} name={d.name} />}
         </div>
       </div>
+      </Pin>
       <ErrorNote error={g.actionError ?? g.error} />
       {d.state === "planned" && (
         <p className="notice-box">
@@ -99,7 +102,7 @@ export function GroomingSessionPage() {
       )}
       <Viewers people={d.viewers} />
 
-      <div className="grooming">
+      <div className="grooming" ref={fill}>
         <Queue detail={d} manage={manage} open={open} shownKey={shownKey} onSelect={setSelected} act={g.act} id={id} />
         <div className="grooming-main">
           {shown && <Preview ticket={shown} />}
@@ -173,7 +176,7 @@ function Queue({
     <nav className="card queue" aria-label="Ticket queue">
       <h3 className="section-title">Queue</h3>
       {detail.tickets.length === 0 && <p className="muted">No tickets yet.</p>}
-      <ol className="plain-list">
+      <ol className="plain-list queue-list">
         {detail.tickets.map((t, i) => (
           <li key={t.key} className={t.key === shownKey ? "queue-row selected" : "queue-row"}>
             <button

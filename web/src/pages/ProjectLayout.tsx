@@ -4,7 +4,7 @@ import { canEdit } from "../api";
 import { NewTicketForm } from "../components/NewTicketForm";
 import { useProjectData } from "../project";
 import { TICKET_PARAM, TicketLink, useCloseTicket } from "../ticketLink";
-import { ErrorNote, Modal } from "../ui";
+import { ErrorNote, Modal, Pin } from "../ui";
 import { TicketDetail } from "./TicketPage";
 
 /**
@@ -29,6 +29,7 @@ export function ProjectLayout() {
 
   return (
     <main className="wide board-wide">
+      <Pin level="head">
       <div className="page-head">
         <h1>
           {p.name} <span className="muted">({p.key})</span>
@@ -39,6 +40,7 @@ export function ProjectLayout() {
           )}
         </div>
       </div>
+      </Pin>
       {!canEdit(p) && (
         <p className="muted">You can view this project but not change it. Ask a project admin for access.</p>
       )}

@@ -100,7 +100,7 @@ button:disabled { opacity: 0.6; cursor: default; }
 .stage .field { flex: 0 0 180px; }
 .ticket-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 1.25rem; align-items: start; margin-top: 0.75rem; }
 .ticket-main { display: flex; flex-direction: column; gap: 1.25rem; min-width: 0; }
-.ticket-side { position: sticky; top: 1rem; display: flex; flex-direction: column; gap: 0.9rem; align-items: stretch; }
+.ticket-side { position: sticky; top: calc(var(--pinned) + 1rem); display: flex; flex-direction: column; gap: 0.9rem; align-items: stretch; }
 .ticket-side > .badge { align-self: flex-start; }
 .toolbar { display: flex; align-items: center; gap: 0.5rem; margin: 0.25rem 0 0.75rem; }
 .toolbar .key { margin-right: 0.5rem; font-weight: 600; }
@@ -128,7 +128,7 @@ button.link { background: none; border: 0; padding: 0; color: var(--accent); dis
 .comment .prose { margin-top: 0.1rem; }
 .stack > .field { flex: none; }
 .stack > button { align-self: flex-start; }
-.table-wrap { overflow-x: auto; }
+.table-wrap { position: relative; overflow: auto; max-height: max(20rem, calc(100vh - var(--pinned) - 4rem)); }
 .composer { margin-top: 1rem; }
 .tablist { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--border); }
 .tab {
@@ -281,7 +281,7 @@ a.plain-link:hover, a.plain-link:focus-visible { text-decoration: underline; }
 .planning-main { min-width: 0; display: flex; flex-direction: column; gap: 1rem; }
 .planning-actions { align-items: center; justify-content: space-between; }
 .planning-actions p { margin: 0; }
-.epic-panel { position: sticky; top: 1rem; }
+.epic-panel { position: sticky; top: calc(var(--pinned) + 1rem); }
 .epic-panel h2 { margin: 0 0 0.5rem; font-size: 1rem; }
 .epic-panel ul { gap: 0.25rem; margin: 0; }
 .epic-item {
@@ -456,10 +456,11 @@ ul.chips button.link { display: inline; text-decoration: none; padding: 0 0.3rem
 main:focus { outline: none; }
 
 /* Grooming (planning poker) */
-.grooming { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 1.25rem; align-items: start; margin-top: 0.75rem; }
-.grooming-main { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+.grooming { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 1.25rem; align-items: stretch; margin-top: 0.75rem; }
+.grooming-main { display: flex; flex-direction: column; gap: 1rem; min-width: 0; min-height: 0; overflow-y: auto; }
 .plain-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.3rem; }
-.queue { position: sticky; top: 1rem; }
+.queue { display: flex; flex-direction: column; min-height: 0; }
+.queue-list { overflow-y: auto; min-height: 0; }
 .queue-row {
   display: flex; flex-wrap: wrap; gap: 0.3rem 0.5rem; align-items: center; padding: 0.35rem 0.5rem;
   background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
@@ -501,7 +502,8 @@ main:focus { outline: none; }
 .picker .check { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
 @media (max-width: 800px) {
   .grooming { grid-template-columns: minmax(0, 1fr); }
-  .queue { position: static; }
+  .grooming { height: auto; }
+  .grooming-main { overflow-y: visible; }
 }
 .est { font-size: 0.85rem; font-weight: 600; white-space: nowrap; }
 
@@ -589,3 +591,23 @@ main:focus { outline: none; }
   .collapsed .children { display: flex; }
   .collapsed .side-nav a, .collapsed .group-btn { justify-content: flex-start; padding: 0.4rem 0.6rem; }
 }
+
+/* ---- Pinned headers ---- */
+:root { --topbar-h: 0px; --head-h: 0px; --bar-h: 0px; --pinned: calc(var(--topbar-h) + var(--head-h) + var(--bar-h)); }
+.topbar { position: sticky; top: 0; z-index: 15; }
+.pin { position: sticky; display: flow-root; background: var(--bg); margin: 0 -1rem; padding: 0 1rem; }
+/* A pinned title that opens the page takes the top padding of the page, so it does not shift before it sticks. */
+main:has(> .pin-head:first-child), main:has(> .reports-page > .pin-head:first-child) { padding-top: 0; }
+.pin-head:first-child { padding-top: 0.5rem; }
+.pin-head { top: var(--topbar-h); z-index: 14; }
+.pin-bar { top: calc(var(--topbar-h) + var(--head-h)); z-index: 13; border-bottom: 1px solid var(--border); }
+.pin-bar .filters-block { margin-bottom: 0; padding-bottom: 0.5rem; }
+.pin-bar > .tablist { padding-top: 0.25rem; }
+/* A table scrolls in its box with its header row held; border-collapse drops a sticky cell's border, so the rule is a shadow. */
+.table-wrap thead th { position: sticky; top: 0; z-index: 2; background: var(--card); box-shadow: 0 1px 0 var(--border); }
+/* A board column scrolls on its own with its title held. */
+.column { max-height: max(20rem, calc(100vh - var(--pinned) - 2rem)); overflow-y: auto; }
+.col-head { position: sticky; top: 0; z-index: 2; background: var(--card); }
+/* Pinned tabs: the panel under them scrolls by itself. */
+.tab-scroll { overflow-y: auto; min-height: 0; }
+@media (max-width: 800px) { .tab-scroll { overflow-y: visible; } }

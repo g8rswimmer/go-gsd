@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { api, type DueItem, type Notification, type ReminderResult } from "../api";
 import { NOTIFICATIONS_CHANGED } from "../components/NotificationBell";
 import { useAuth } from "../auth";
-import { ErrorNote, errorMessage, fmtTime } from "../ui";
+import { ErrorNote, errorMessage, fmtTime, Pin } from "../ui";
 
 const PAGE = 30;
 
@@ -135,6 +135,7 @@ export function Notifications() {
 
   return (
     <main>
+      <Pin level="head">
       <p className="crumbs"><Link to="/">Projects</Link> / Notifications</p>
       <div className="page-head">
         <h1>Notifications {unread > 0 && <span className="muted">({unread} unread)</span>}</h1>
@@ -145,6 +146,7 @@ export function Notifications() {
           <button className="secondary" disabled={unread === 0} onClick={() => void readAll()}>Mark all read</button>
         </div>
       </div>
+      </Pin>
       <ErrorNote error={error} />
       {user?.role === "admin" && (
         <div className="card reminders-admin">

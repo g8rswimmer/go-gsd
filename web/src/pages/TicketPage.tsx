@@ -19,7 +19,7 @@ import {
 import { useAuth } from "../auth";
 import { TicketLink } from "../ticketLink";
 import { LinkedWork } from "../components/LinkedWork";
-import { Avatar, DueBadge, ErrorNote, Field, Modal, Person, PriorityMark, ScopeBadge, StatusBadge, Tabs, errorMessage, fmtDuration, fmtTime, useLoad } from "../ui";
+import { Avatar, DueBadge, ErrorNote, Field, Modal, Person, Pin, PriorityMark, ScopeBadge, StatusBadge, Tabs, errorMessage, fmtDuration, fmtTime, useLoad } from "../ui";
 
 const projectKeyOf = (ticketKey: string) => ticketKey.slice(0, ticketKey.lastIndexOf("-"));
 const projectKey = projectKeyOf;
@@ -287,23 +287,27 @@ function TicketView(props: {
     </>
   );
 
+  const toolbar = (
+    <div className="toolbar" role="toolbar" aria-label="Ticket actions">
+      {!modal && <span className="muted key">{t.key}</span>}
+      {editable && !editing && (
+        <button className="secondary" onClick={() => setEditing(true)}>Edit</button>
+      )}
+      {canDelete(project) && <button className="danger" onClick={remove}>Delete</button>}
+    </div>
+  );
+
   return (
     <>
-      {!modal && (
-        <>
+      {modal ? toolbar : (
+        <Pin level="head">
           <p className="crumbs">
             <Link to="/">Projects</Link> / <Link to={`/p/${t.project_key}`}>{t.project_key}</Link> / {t.key}
           </p>
           <h1>{t.title}</h1>
-        </>
+          {toolbar}
+        </Pin>
       )}
-      <div className="toolbar" role="toolbar" aria-label="Ticket actions">
-        {!modal && <span className="muted key">{t.key}</span>}
-        {editable && !editing && (
-          <button className="secondary" onClick={() => setEditing(true)}>Edit</button>
-        )}
-        {canDelete(project) && <button className="danger" onClick={remove}>Delete</button>}
-      </div>
       <ErrorNote error={error} />
 
       <div className="ticket-layout">

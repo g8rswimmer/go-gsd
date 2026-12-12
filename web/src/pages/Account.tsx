@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { api } from "../api";
 import { useAuth } from "../auth";
-import { ErrorNote, Field, errorMessage } from "../ui";
+import { ErrorNote, Field, errorMessage, Pin } from "../ui";
 
 /** Your own details: the name others see, and your password. */
 export function Account() {
@@ -49,7 +49,7 @@ export function Account() {
 
   return (
     <main>
-      <h1>Your account</h1>
+      <Pin level="head"><h1>Your account</h1></Pin>
       <p className="muted">{user.email}</p>
 
       <section aria-labelledby="name-heading" className="card">
