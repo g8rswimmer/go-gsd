@@ -145,6 +145,17 @@ A grooming session is planning poker for a project's tickets. The routes are und
 
 A comment line (`: keepalive`) is sent every 15 seconds. One person can hold at most 10 streams (the eleventh gets `429`). The stream needs your session cookie, so a browser's `EventSource` works as is; other clients send the cookie they got from `POST /auth/login`.
 
+## Retrospectives
+
+A retro is one sprint's look back. Routes: `/projects/{key}/retros`, `/sprints/{id}/retro`, `/retros/{id}` and what hangs off it, all in [openapi.yaml](../api/openapi.yaml). In short:
+
+- A **maintainer** starts a retro for a sprint that has begun (`POST /sprints/{id}/retro`; one per sprint), reveals the cards (`POST .../reveal`), merges cards, makes **actions** (`POST .../actions`), and closes it (`POST .../close`). A **contributor** writes cards (`POST .../cards`), spends dots (`PUT .../votes/{cardID}`), and gives a pulse score (`PUT .../pulse`). Everyone signed in can read.
+- `GET /retros/{id}/board` returns the cards **as the caller may see them**: before the reveal only your own, with a count per column; after it every card with its author. A card of someone else's before the reveal answers `404`, so its existence is not confirmed. The pulse is never returned per person, and its average only once 3 people have answered. Its `viewers` lists the people connected to the live stream.
+- An action is an ordinary ticket (label `retro`) with a required `assignee_id` and a due date (the request's, else today plus the project's `action_due_days`). `GET .../previous-actions` is the review of the project's previous retro.
+- `GET /retros/{id}/data` is the sprint's numbers, worked out live until the retro closes and frozen then.
+- `GET /projects/{key}/retro-trends` reads the project's retros together: the most recent 12 (oldest first) with how their actions stand, the pulse average, and say/do and carry-over; the follow-through over every action; and the topics that returned in two or more retros. It is all aggregate: no author, no score.
+- `GET /retros/{id}/events` is a Server-Sent Events stream like grooming's (see above): `changed` on connect and on any change, no data in it, the same pacing and the same limit of 10 streams per person, shared with grooming.
+
 ## Versioning
 
 The API is `v1`. Within `v1`, new fields and new routes can appear; fields and routes are not removed or repurposed, so ignore fields you do not know. A breaking change would be a `v2` alongside `v1`.

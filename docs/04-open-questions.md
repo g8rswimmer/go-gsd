@@ -180,6 +180,9 @@ Defaults chosen where the requirements were silent. Reverse any you disagree wit
 | P94 | The pulse is stored with the person (so each can change their score) but never returned or shown per person, and the aggregate appears only with three or more answers. This hides individuals from the screens and API, not from someone reading the database. | FR-75 |
 | P95 | One retro per sprint; a retro that has action items cannot be deleted; a closed retro is read-only with no reopen; the columns are fixed to keep, stop, and start, as a constrained value so other formats can be added later. | FR-69, FR-71 |
 | P96 | Each milestone adds its own migration (`00014_retro` for the retro and settings, later ones for cards, votes, pulse, and actions) rather than one migration for the phase, so each pull request stands alone and reverses cleanly. | operability |
+| P97 | The retro trends are computed on request from the project's retros (the most recent 12), not stored: follow-through is each action ticket as it stands today; the pulse is an average shown only with 3 or more answers; say/do and carry-over come from the data frozen at close. Nothing in the answer names a person. | FR-73, FR-75 |
+| P98 | A recurring theme is a chain of cards, each marked as a repeat of an earlier one, that reaches two or more retros; the theme is worded as its latest card and counts only revealed cards. Whether two cards are "the same topic" is the team's call, not text matching. | FR-76 |
+| P99 | The retro demo history lives in its own project, Platform Ops (OPS), so the earlier demos' numbers (Mobile App has no retro, Payments' reports, Phase 5's reminder counts) do not move. | demo |
 
 ## Open
 

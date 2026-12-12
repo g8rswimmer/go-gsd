@@ -119,10 +119,10 @@ Priority: **P0** = MVP must, **P1** = MVP should, **P2** = post-MVP.
 - FR-70 (P1) **Sprint data** in the retro: the sprint's tickets (committed, added, removed, completed, not completed with how many sprints each has been carried) and the standard metrics (say/do ratio, carry-over rate, scope change, burndown and burnup, time in each lane and cycle time for the sprint's own tickets, workload, work mix, and a six-sprint trend), each with its definition, frozen when the retro closes.
 - FR-71 (P1) **Keep doing, stop doing, start doing** cards, hidden from others until the facilitator reveals them; the facilitator merges similar cards; each person spends a budget of votes (dots).
 - FR-72 (P1) **Action items are tickets** with an assignee and a due date, linked to the retro and optionally placed in the next sprint. A per-project setting pre-fills the due date (due in N days).
-- FR-73 (P1) The retro opens with a **review of the previous retro's actions** and anything still open from earlier retros; follow-through is trended across retros.
+- FR-73 (P1) The retro opens with a **review of the previous retro's actions** and anything still open from earlier retros; follow-through (done, done late, open, overdue) is trended across the project's retros.
 - FR-74 (P2) A **sprint goal check** (met, partly met, not met, with a note).
 - FR-75 (P2) An anonymous **team health pulse** (1 to 5), shown only in aggregate.
-- FR-76 (P2) **Recurring themes**: a card can be marked as a repeat of an earlier one, and the retros show how often a theme returns.
+- FR-76 (P2) **Recurring themes**: a card can be marked as a repeat of an earlier one, and the project's retro trends list each topic that came back with how many retros it appeared in.
 - FR-77 (P1) **Live updates** for a retro, as for grooming sessions.
 
 ## 5. Non-functional requirements

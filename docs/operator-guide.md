@@ -155,7 +155,7 @@ Logs are JSON on standard error: one `request` line per request with `method`, `
 
 ## Live updates (grooming sessions)
 
-Grooming sessions push changes to open pages over Server-Sent Events (`GET /api/v1/grooming-sessions/{id}/events`). Each stream is one long-lived HTTP request, so:
+Grooming sessions and retros push changes to open pages over Server-Sent Events (`GET /api/v1/grooming-sessions/{id}/events` and `GET /api/v1/retros/{id}/events`). Both share one hub, and the limits below count both. Each stream is one long-lived HTTP request, so:
 
 - **Reverse proxy:** do not buffer or time out the stream. The server sends `X-Accel-Buffering: no` (nginx honors it) and a keepalive comment every 15 seconds; keep the proxy's read timeout above that (nginx `proxy_read_timeout` of at least 60s) and do not compress `text/event-stream`.
 - **Write timeout:** the server's 60 second write timeout is lifted for these streams only.
@@ -205,16 +205,14 @@ CI and the release gate run the same test with 10 people and a coarse 2 s limit.
 
 ### Live updates (grooming and retros)
 
-Grooming sessions and retros share one live hub. A stream carries only "changed"; the page then refetches, so privacy (hidden votes, hidden cards) is decided by the ordinary endpoints. `make demo-bench-live` measures both.
-
-`gsd bench-live` (`make demo-bench-live`) opens one live stream per simulated person on a single grooming session in the LOAD project, has the facilitator change the session, has everyone vote at once, and has each person re-read the session after events the way the web page does (one read at a time, at most every 250 ms). It fails if any stream misses a change, any call fails, or the 95th percentile of a change reaching a stream is over `--fanout-p95` (default 1 s).
+`gsd bench-live` (`make demo-bench-live`) opens one live stream per simulated person on a single grooming session in the LOAD project (or, with `--target retro`, on a retro of one of its sprints), has the facilitator change it, has everyone vote (or write a card) at once, and has each person re-read the session or board after events the way the web page does (one read at a time, at most every 250 ms). `make demo-bench-live` runs both targets, one after the other; the retro it starts is deleted at the end. It fails if any stream misses a change, any call fails, or the 95th percentile of a change reaching a stream is over `--fanout-p95` (default 1 s).
 
 ```sh
 make demo-bench-live                         # 30 people, 20 changes
 USERS=10 ROUNDS=10 FANOUT_P95=2s make demo-bench-live   # CI and the release gate
 ```
 
-Measured on a developer laptop against the app run directly, with a 1,000-ticket LOAD project (a stream's cost does not depend on the number of tickets):
+Measured on a developer laptop against the app run directly, with a 1,000-ticket LOAD project (a stream's cost does not depend on the number of tickets). The retro target gave the same shape: a change reached a stream in 112 ms (p95 116 ms), a card written with all 30 streams open took 57 ms (p95 75 ms), and re-reading the board took 30 ms (p95 48 ms). Grooming:
 
 | 30 people, 20 changes | Count | p50 | p95 | max |
 |-----------------------|------:|----:|----:|----:|

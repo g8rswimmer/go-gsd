@@ -191,6 +191,9 @@ func Run(ctx context.Context, st *store.Store, orgID int64, logger *slog.Logger)
 	if err := loadPaymentsDemo(ctx, st, orgID, teamID, id); err != nil {
 		return err
 	}
+	if err := loadRetroDemo(ctx, st, orgID, teamID, id); err != nil {
+		return err
+	}
 	if err := configureGSD(ctx, st, orgID, gsd, teamID, id); err != nil {
 		return err
 	}
@@ -234,7 +237,7 @@ func Run(ctx context.Context, st *store.Store, orgID int64, logger *slog.Logger)
 		}
 	}
 
-	logger.Info("demo data loaded", "users", len(users), "projects", 4, "password", DemoPassword)
+	logger.Info("demo data loaded", "users", len(users), "projects", 5, "password", DemoPassword)
 	return nil
 }
 

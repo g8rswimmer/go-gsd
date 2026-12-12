@@ -20,7 +20,7 @@ if (!CHROME) throw new Error("Chrome not found: set CHROME to its path");
 const PAGES = [
   ["Projects", "/"], ["Board", "/p/GSD"], ["Backlog", "/p/GSD/backlog"], ["Ticket list", "/p/GSD/tickets"],
   ["Project reports", "/p/GSD/reports"], ["All reports", "/reports"], ["Ticket", "/t/GSD-3"], ["Notifications", "/notifications"],
-  ["Sprint board", "/p/WEB"], ["Planning", "/p/WEB/backlog"], ["Grooming sessions", "/p/WEB/grooming"], ["Retros", "/p/APP/retros"], ["Retro settings", "/p/APP/settings/retros"],
+  ["Sprint board", "/p/WEB"], ["Planning", "/p/WEB/backlog"], ["Grooming sessions", "/p/WEB/grooming"], ["Retros", "/p/APP/retros"], ["Retros with history and trends", "/p/OPS/retros"], ["Retro settings", "/p/APP/settings/retros"],
   ["Settings: access", "/p/GSD/settings/access"], ["Settings: workflow", "/p/GSD/settings/workflow"],
   ["Settings: board", "/p/GSD/settings/board"], ["Settings: components", "/p/GSD/settings/components"],
   ["Settings: templates", "/p/GSD/settings/templates"], ["Settings: integrations", "/p/GSD/settings/integrations"],
