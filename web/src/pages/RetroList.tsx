@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { GOAL_RESULTS, api, canManageRetro, type Retro } from "../api";
+import { RetroTrends } from "../components/RetroTrends";
 import { sprintDates } from "../components/SprintHeader";
 import { useProjectCtx } from "../project";
 import { ErrorNote, Field, ScrollRegion, errorMessage, fmtDate, useLoad } from "../ui";
@@ -76,6 +77,7 @@ export function RetroList() {
           </table>
         </ScrollRegion>
       )}
+      <RetroTrends projectKey={project.key} token={token} />
     </section>
   );
 }

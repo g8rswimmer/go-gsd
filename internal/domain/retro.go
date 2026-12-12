@@ -205,3 +205,65 @@ type PreviousActions struct {
 	Items   []RetroAction  `json:"items"`
 	Earlier []RetroAction  `json:"earlier_open"`
 }
+
+// ActionTally counts retro actions by how they stand.
+type ActionTally struct {
+	Total    int `json:"total"`
+	Done     int `json:"done"`
+	DoneLate int `json:"done_late"`
+	Open     int `json:"open"`
+	Overdue  int `json:"overdue"`
+}
+
+// Add counts one action in the state ActionState returned.
+func (t *ActionTally) Add(state string) {
+	t.Total++
+	switch state {
+	case ActionDone:
+		t.Done++
+	case ActionDoneLate:
+		t.DoneLate++
+	case ActionOverdue:
+		t.Overdue++
+	default:
+		t.Open++
+	}
+}
+
+// RetroTrendRow is one retro in the project's trend, oldest first.
+type RetroTrendRow struct {
+	RetroID    int64       `json:"retro_id"`
+	Sprint     string      `json:"sprint"`
+	State      string      `json:"state"`
+	GoalResult *string     `json:"goal_result"`
+	Actions    ActionTally `json:"actions"`
+	// Pulse is the team's average score, only once MinPulseAnswers people have
+	// answered; PulseAnswers says how many did, never who.
+	Pulse        *float64 `json:"pulse"`
+	PulseAnswers int      `json:"pulse_answers"`
+	// SayDo and CarryOver come from the data frozen when the retro closed; they
+	// are nil for a retro that is still open or had nothing committed.
+	SayDo     *float64 `json:"say_do"`
+	CarryOver *float64 `json:"carry_over"`
+}
+
+// RetroTrends is what a project's retros show when read together.
+type RetroTrends struct {
+	// Retros is the most recent retros, oldest first.
+	Retros []RetroTrendRow `json:"retros"`
+	// FollowThrough counts every action of every retro of the project.
+	FollowThrough ActionTally `json:"follow_through"`
+	// Themes are the topics that came back in two or more retros.
+	Themes []RecurringTheme `json:"themes"`
+}
+
+// RecurringTheme is a topic that returned; see metrics.Theme.
+type RecurringTheme struct {
+	Text    string   `json:"text"`
+	Column  string   `json:"column"`
+	Retros  int      `json:"retros"`
+	Sprints []string `json:"sprints"`
+}
+
+// TrendRetros is how many retros the trend shows.
+const TrendRetros = 12

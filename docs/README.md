@@ -10,10 +10,11 @@ go-gsd ("Get Shit Done") is a ticket management system for developers, patterned
 | [04-open-questions.md](04-open-questions.md) | Decisions made and questions still open |
 | [05-research.md](05-research.md) | Jira and Meta research with sources, and the gaps it filled |
 | [06-grooming-plan.md](06-grooming-plan.md) | Phase 7: ticket grooming (planning poker): design, milestones, decisions |
+| [07-retro-plan.md](07-retro-plan.md) | Phase 8: sprint retrospective: design, milestones, decisions |
 | [install-guide.md](install-guide.md) | Installing go-gsd on one host behind HTTPS |
 | [operator-guide.md](operator-guide.md) | Configuration, security, backups, upgrades, monitoring, performance, accessibility, troubleshooting |
 | [api-guide.md](api-guide.md) | Using the REST API: sign-in, errors, paging, limits, webhooks (the endpoint list is [api/openapi.yaml](../api/openapi.yaml)) |
-| [demos/](demos/) | Per-phase demo scripts and test checklists; [demos/release.md](demos/release.md) is the v0.1.0 end-to-end script and [demos/phase-7.md](demos/phase-7.md) the grooming one |
+| [demos/](demos/) | Per-phase demo scripts and test checklists; [demos/release.md](demos/release.md) is the v0.1.0 end-to-end script [demos/phase-7.md](demos/phase-7.md) the grooming one, and [demos/phase-8.md](demos/phase-8.md) the retro one |
 | [../CHANGELOG.md](../CHANGELOG.md) | What each release contains |
 
 ## Decisions so far

@@ -27,6 +27,21 @@ func (s *Server) listRetros(w http.ResponseWriter, r *http.Request) {
 }
 
 // createRetro starts the retro of the sprint in {sprintID}.
+// retroTrends reads the project's retros together: follow-through on actions,
+// the pulse, say/do and carry-over, and the themes that keep coming back.
+func (s *Server) retroTrends(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.loadProject(w, r)
+	if !ok {
+		return
+	}
+	d, err := s.Store.RetroTrends(r.Context(), s.OrgID, p.ID, time.Now().UTC())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
+}
+
 func (s *Server) createRetro(w http.ResponseWriter, r *http.Request) {
 	sp, p, ok := s.loadSprint(w, r)
 	if !ok || !s.authorize(w, r, p, auth.PermRetroManage) {

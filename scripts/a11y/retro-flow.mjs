@@ -221,6 +221,17 @@ try {
   must(!(await text(carol)).includes("Start retro"), "Carol is not offered Start retro");
   await shot(carol, "3-carol-list");
 
+  // The trends: Platform Ops has three closed retros of history.
+  await carol.goto(BASE + "/p/OPS/retros", { waitUntil: "networkidle0" });
+  await waitText(carol, "How the retros are going");
+  const tr = await text(carol);
+  must(tr.includes("Of 8 actions agreed in all: 3 done on time, 1 done late, 4 still open, 0 overdue"), "the trends count the actions of every retro");
+  must(tr.includes("The review rota is working") && tr.includes("Came back in 3 retros: Sprint 1, Sprint 2, Sprint 3"), "the trends list the topic that kept returning");
+  must(await carol.$$eval("svg[role=img]", (n) => n.length) >= 3, "the follow-through, pulse, and say/do charts are drawn");
+  const panel = await carol.$eval(".retro-trends", (e) => e.innerText);
+  must(!/Alice Admin|Bob Maintainer|Carol Contributor|Dave Viewer/.test(panel), "the trends name nobody: no author, no score per person");
+  await shot(carol, "12-trends");
+
   await bob.goto(BASE + "/p/APP/settings/retros", { waitUntil: "networkidle0" });
   await bob.$eval('input[type="number"]', (el) => { el.value = ""; });
   await bob.type('input[type="number"]', "10");

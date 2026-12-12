@@ -1393,6 +1393,22 @@ paths:
                   items:
                     type: array
                     items: { $ref: "#/components/schemas/Retro" }
+  /projects/{key}/retro-trends:
+    get:
+      summary: The project's retros read together (anyone)
+      description: |
+        The most recent 12 retros, oldest first, each with how its actions stand today, the team's pulse average (only
+        once 3 people have answered; never per person), and say/do and carry-over from the data frozen at close. Also the
+        follow-through over every action of every retro, and the themes that returned: topics whose cards, each marked as a
+        repeat of the one before, appear in two or more retros. Only revealed cards feed the themes.
+      parameters: [{ $ref: "#/components/parameters/ProjectKey" }]
+      responses:
+        "200":
+          description: The trends
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RetroTrends" }
+        "404": { $ref: "#/components/responses/Problem" }
   /sprints/{sprintID}/retro:
     post:
       summary: Start the retrospective of a sprint that has begun, facilitated by the caller (maintainer). One per sprint.
@@ -2951,6 +2967,41 @@ components:
         created_at: { type: string, format: date-time }
         revealed_at: { type: string, format: date-time, nullable: true }
         closed_at: { type: string, format: date-time, nullable: true }
+    ActionTally:
+      type: object
+      properties:
+        total: { type: integer }
+        done: { type: integer, description: Resolved on or before its due date }
+        done_late: { type: integer }
+        open: { type: integer }
+        overdue: { type: integer }
+    RetroTrends:
+      type: object
+      properties:
+        retros:
+          type: array
+          items:
+            type: object
+            properties:
+              retro_id: { type: integer, format: int64 }
+              sprint: { type: string }
+              state: { type: string, enum: [collecting, discussing, closed] }
+              goal_result: { type: string, nullable: true, enum: [met, partly, not] }
+              actions: { $ref: "#/components/schemas/ActionTally" }
+              pulse: { type: number, nullable: true, description: Average score; null until 3 people have answered }
+              pulse_answers: { type: integer }
+              say_do: { type: number, nullable: true, description: From the data frozen at close }
+              carry_over: { type: number, nullable: true, description: From the data frozen at close }
+        follow_through: { $ref: "#/components/schemas/ActionTally" }
+        themes:
+          type: array
+          items:
+            type: object
+            properties:
+              text: { type: string, description: The wording of the latest card in the chain }
+              column: { type: string, enum: [keep, stop, start] }
+              retros: { type: integer, description: In how many retros it appeared }
+              sprints: { type: array, items: { type: string } }
     RetroAction:
       type: object
       properties:

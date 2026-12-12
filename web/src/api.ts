@@ -620,6 +620,35 @@ export interface RetroActions {
   items: RetroAction[];
   recommended: number;
 }
+export interface ActionTally {
+  total: number;
+  done: number;
+  done_late: number;
+  open: number;
+  overdue: number;
+}
+export interface RetroTrendRow {
+  retro_id: number;
+  sprint: string;
+  state: Retro["state"];
+  goal_result: GoalResult | null;
+  actions: ActionTally;
+  pulse: number | null;
+  pulse_answers: number;
+  say_do: number | null;
+  carry_over: number | null;
+}
+export interface RecurringTheme {
+  text: string;
+  column: RetroColumn;
+  retros: number;
+  sprints: string[];
+}
+export interface RetroTrends {
+  retros: RetroTrendRow[];
+  follow_through: ActionTally;
+  themes: RecurringTheme[];
+}
 export interface PreviousActions {
   retro: { id: number; sprint: string; state: Retro["state"] } | null;
   items: RetroAction[];
@@ -882,6 +911,7 @@ export const api = {
   deleteChecklistItem: (key: string, id: number) => send<void>("DELETE", `/tickets/${key}/checklist/${id}`),
 
   retros: (key: string) => items<Retro>(`/projects/${key}/retros`),
+  retroTrends: (key: string) => get<RetroTrends>(`/projects/${key}/retro-trends`),
   retro: (id: number) => get<Retro>(`/retros/${id}`),
   createRetro: (sprintId: number) => send<Retro>("POST", `/sprints/${sprintId}/retro`),
   deleteRetro: (id: number) => send<void>("DELETE", `/retros/${id}`),

@@ -17,7 +17,7 @@ Requires Docker, and Chrome for the optional browser check.
 make demo-down    # only if you ran an earlier demo
 make demo         # builds from source and starts app + clean Postgres
 make demo-seed    # loads the demo organization (idempotent)
-make demo-retro-live     # this milestone's API and streams, scripted and self-checking (34 checks)
+make demo-retro-live     # this milestone's API and streams, scripted and self-checking (33 checks)
 make demo-retro-ui       # optional: the screens in real Chrome as two people, with no reloads (needs Chrome)
 make demo-load && make demo-bench-live   # optional: the load check, grooming and a retro (30 people, 20 changes)
 ```

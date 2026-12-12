@@ -174,6 +174,7 @@ func New(d Deps) http.Handler {
 			r.Get("/projects/{key}/grooming-sessions", s.listGroomingSessions)
 			r.Post("/projects/{key}/grooming-sessions", s.createGroomingSession)
 			r.Get("/projects/{key}/retros", s.listRetros)
+			r.Get("/projects/{key}/retro-trends", s.retroTrends)
 			r.Post("/sprints/{sprintID}/retro", s.createRetro)
 			r.Get("/sprints/{sprintID}/retro", s.sprintRetro)
 			r.Get("/retros/{retroID}", s.getRetro)

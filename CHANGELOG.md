@@ -1,5 +1,39 @@
 # Changelog
 
+## Unreleased: Phase 8, sprint retrospective
+
+Look back on a sprint together (FR-69 to FR-77). Design and milestones: [docs/07-retro-plan.md](docs/07-retro-plan.md); the end-to-end script is [docs/demos/phase-8.md](docs/demos/phase-8.md).
+
+### What it does
+
+- **A retro for any sprint that has begun.** A **Retros** tab on every project; a maintainer starts one per sprint and facilitates it. It moves from collecting to discussing to closed, and everyone signed in can read it.
+- **The sprint's numbers.** Committed, added, removed, completed and not completed tickets (with how many sprints each has been carried), say/do ratio, carry-over, scope change, burndown and burnup, time in each lane and cycle time for the sprint's own tickets, workload, work mix, and a trend over the last six sprints, each with its definition. They are live while the sprint runs and frozen when the retro closes.
+- **Keep doing, stop doing, start doing.** Cards are hidden from everyone but their author until the facilitator reveals them (the server enforces it, not the page); then they are merged, voted on with a budget of dots, and can be marked as a repeat of an earlier card. An anonymous team health pulse (1 to 5) shows only as an average, and only once 3 people have answered.
+- **Actions are tickets.** The facilitator turns a card into an action with an owner, a due date (the project's "due in N days" by default) and, if wanted, a place in the next sprint. It is an ordinary ticket labelled `retro`, so it shows on the board, is reminded when due and escalated when overdue. The next retro opens with a review of the last one's actions and anything still open from earlier ones.
+- **Close.** Closing freezes the numbers and makes the retro read-only. There is no reopen.
+- **Live.** Cards, dots, the pulse, the reveal, actions, and the close appear on everyone's page without a reload, with who is here, over the same live hub grooming uses; the page polls if the stream drops.
+- **Trends.** The Retros tab reads a project's retros together: whether the actions got done (on time, late, open, overdue), the team's pulse over time, say/do and carry-over, and the topics that keep coming back. It is all aggregate; nothing names who wrote or scored what.
+- **Roles.** Maintainers and up facilitate; contributors write, vote, and give a pulse; everyone signed in can watch. Project settings (the action due-in days, dots per person, the pulse) are in **Settings, Retros**.
+
+### Also in this phase
+
+- **Demo data.** A **Platform Ops** project has three closed sprints with closed retros, their actions, pulses, and recurring topics, and a running fourth sprint ready for a retro. Mobile App has none, so the demos start the first.
+- **Checks.** `make demo-retro`, `demo-retro-data`, `demo-retro-cards`, `demo-retro-actions`, and `demo-retro-live` (the API walkthroughs), `make demo-retro-ui` (the web flow in real Chrome as two people, with no reloads), new smoke checks, and the accessibility audit over every retro step. `gsd bench-live --target retro` measures the live stream.
+- **Operations.** The [operator guide](docs/operator-guide.md#live-updates-grooming-sessions) covers the shared stream limits; the [API guide](docs/api-guide.md#retrospectives) covers the routes.
+
+### Upgrading
+
+Migrations `00014_retro`, `00015_retro_cards`, and `00016_retro_actions` only add tables and reverse cleanly. Live updates need the same proxy settings as grooming.
+
+### Known limitations
+
+- Live updates are held in the server's memory, so they work for one instance.
+- The pulse is stored with the person (so each can change their own score) and never returned per person; this hides individuals from the screens and the API, not from someone reading the database.
+- Retros are readable by everyone signed in, so what people write in a card is broadly visible.
+- Only people with an explicit project role appear as owners when making an action.
+- Say/do and carry-over in the trends are blank for a retro that has not closed yet.
+- There is no export (to Confluence or Slack) or print view in this phase.
+
 ## Unreleased: Phase 7, ticket grooming
 
 Planning poker for estimating tickets together (FR-63). Design and milestones: [docs/06-grooming-plan.md](docs/06-grooming-plan.md); the end-to-end script is [docs/demos/phase-7.md](docs/demos/phase-7.md).

@@ -579,6 +579,38 @@ for k in "$g_one" "$g_two"; do
   expect 204 "cleanup: delete $k"
 done
 
+# ---- Phase 8: sprint retrospectives ----
+# Platform Ops (OPS) has three closed retros with actions, a pulse, and themes that return.
+req dave GET /projects/OPS/retros
+expect 200 "a read-only person can list a project's retros" '"state":"closed"'
+retro_id="$(printf '%s' "$BODY" | grep -o '"items":\[{"id":[0-9]*' | grep -o '[0-9]*$')"
+[ -n "$retro_id" ] || fail "no retro id in $BODY"
+req dave GET /projects/OPS/retro-trends
+expect 200 "and read the trends" '"follow_through"'
+case "$BODY" in *'"themes":[{'*) ok "the trends include themes that returned" ;; *) fail "no themes in the OPS trends: $BODY" ;; esac
+case "$BODY" in *'"pulse":3.'*|*'"pulse":4.'*) ok "and the pulse average of each retro" ;; *) fail "no pulse averages: $BODY" ;; esac
+case "$BODY" in *'"score"'*|*'"author"'*) fail "the trends carry a score or an author: $BODY" ;; *) ok "but no individual score or author" ;; esac
+req anon GET /projects/OPS/retro-trends
+expect 401 "the trends need a signed-in person"
+req dave GET /projects/NOPE/retro-trends
+expect 404 "and a missing project has none"
+req dave GET "/retros/$retro_id"
+expect 200 "a closed retro is readable by everyone" '"state":"closed"'
+req dave GET "/retros/$retro_id/data"
+expect 200 "with its sprint data, frozen" '"frozen":true'
+req dave GET "/retros/$retro_id/actions"
+expect 200 "and its actions" '"recommended":3'
+req dave POST "/retros/$retro_id/cards" '{"column":"keep","body":"nope"}'
+expect 403 "a read-only person cannot write a card"
+req bob POST "/retros/$retro_id/cards" '{"column":"keep","body":"too late"}'
+expect 400 "and nobody can write on a closed retro"
+req carol POST "/retros/$retro_id/close"
+expect 403 "only a maintainer closes a retro"
+req bob POST "/retros/$retro_id/close"
+expect 400 "and a closed retro stays closed"
+stream_out="$(curl -sN --max-time 2 -b "$work/carol" "$BASE/api/v1/retros/$retro_id/events" 2>/dev/null || true)"
+case "$stream_out" in *'event: changed'*) ok "the retro's live stream opens with a changed event" ;; *) fail "retro stream sent: $stream_out" ;; esac
+
 # Hardening: browser protections, request ids, metrics off without a token, and the sign-in limit.
 headers="$(curl -sSI "$BASE/")"
 case "$headers" in *[Cc]ontent-[Ss]ecurity-[Pp]olicy:*"script-src 'self'"*) ok "the UI is served with a Content-Security-Policy" ;; *) fail "no CSP on the UI: $headers" ;; esac
