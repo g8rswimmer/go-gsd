@@ -1,11 +1,11 @@
-import { Link, NavLink, Outlet, useParams } from "react-router-dom";
+import { Link, Outlet, useParams } from "react-router-dom";
 import { canConfigure, canViewSettings } from "../../api";
 import { useProjectData } from "../../project";
 import { ErrorNote } from "../../ui";
 
 /**
  * Project settings: a page of its own, apart from the board, backlog, and ticket
- * list. Its side menu leads back to those pages without presenting them as tabs.
+ * list. The app sidebar holds its section list and leads back to the project.
  */
 export function SettingsLayout() {
   const { key = "" } = useParams();
@@ -24,27 +24,7 @@ export function SettingsLayout() {
       <h1>
         {project.name} <span className="muted">settings</span>
       </h1>
-      <div className="settings">
-        <div className="side-menus">
-          <nav className="side-nav back" aria-label="Back to the project">
-            <span className="side-heading">Back to project</span>
-            <Link to={base}><span aria-hidden="true">← </span>Board</Link>
-            <Link to={`${base}/backlog`}>Backlog</Link>
-            <Link to={`${base}/tickets`}>All tickets</Link>
-          </nav>
-          {canViewSettings(project) && (
-            <nav className="side-nav" aria-label="Settings">
-              <span className="side-heading">Settings</span>
-              <NavLink to={`${base}/settings/access`}>Access</NavLink>
-              <NavLink to={`${base}/settings/workflow`}>Workflow</NavLink>
-              <NavLink to={`${base}/settings/board`}>Board</NavLink>
-              <NavLink to={`${base}/settings/components`}>Components</NavLink>
-              <NavLink to={`${base}/settings/templates`}>Templates</NavLink>
-              <NavLink to={`${base}/settings/retros`}>Retros</NavLink>
-              <NavLink to={`${base}/settings/integrations`}>Integrations</NavLink>
-            </nav>
-          )}
-        </div>
+      <div className="settings-page">
         <div className="settings-body">
           {!canViewSettings(project) ? (
             <p className="muted">

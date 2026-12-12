@@ -17,17 +17,12 @@ import {
   type VelocityRow,
   type WorkloadRow,
 } from "../api";
+import { REPORT_VIEWS } from "../components/AppNav";
 import { BarChart, ControlChart, DataTable, LineChart, StackedArea, shortDate, type ControlPoint } from "../components/charts";
 import type { ProjectCtx } from "../project";
 import { ErrorNote, Field, ScrollRegion, fmtTime, useLoad } from "../ui";
 
-const TABS = [
-  { id: "flow", label: "Flow" },
-  { id: "bottlenecks", label: "Bottlenecks" },
-  { id: "sprints", label: "Sprints" },
-  { id: "work", label: "Work" },
-  { id: "delivery", label: "Delivery" },
-] as const;
+const TABS = REPORT_VIEWS;
 type TabId = (typeof TABS)[number]["id"];
 
 const WEEK_PRESETS = [4, 8, 12, 26];
@@ -87,13 +82,13 @@ export function Reports({ scoped = false }: { scoped?: boolean }) {
     });
 
   const oneProject = filter.projects.length === 1 ? filter.projects[0] : null;
-  const heading = scoped ? "Reports" : "Reports";
+  const heading = scoped ? "Reports" : "All-project reports";
 
   return (
     <section aria-labelledby="reports-heading" className={scoped ? undefined : "reports-page"}>
       {scoped ? <h2 id="reports-heading" className="sr-only">{heading}</h2> : (
         <>
-          <p className="crumbs"><Link to="/">Projects</Link> / Reports</p>
+          <p className="crumbs"><Link to="/">Projects</Link> / All-project reports</p>
           <h1 id="reports-heading">{heading}</h1>
         </>
       )}
@@ -142,20 +137,6 @@ export function Reports({ scoped = false }: { scoped?: boolean }) {
           Days are UTC. The team is the one that owns a ticket's component. Epics are never counted: they hold work, they are not work.
         </p>
       </form>
-
-      <nav className="subnav" aria-label="Report">
-        {TABS.map((t) => (
-          <Link
-            key={t.id}
-            to={{ search: (() => { const n = new URLSearchParams(params); n.set("tab", t.id); return n.toString(); })() }}
-            replace
-            className={tab === t.id ? "active" : undefined}
-            aria-current={tab === t.id ? "page" : undefined}
-          >
-            {t.label}
-          </Link>
-        ))}
-      </nav>
 
       <div key={filterKey + tab}>
         {tab === "flow" && <FlowTab filter={filter} />}
