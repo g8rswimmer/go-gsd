@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   DndContext,
@@ -42,7 +42,7 @@ type Notice = { kind: "ok" | "error"; text: string };
  * Drag tickets (or use the keyboard, or the "Move to" menu) to rank them and to
  * move them between the backlog and sprints.
  */
-export function Planning({ boardId }: { boardId: number }) {
+export function Planning({ boardId, heading }: { boardId: number; heading?: ReactNode }) {
   const { project, workflow, users, teams, components, token } = useProjectCtx();
   const [params, setParams] = useSearchParams();
   const query = apiQuery(params);
@@ -167,18 +167,20 @@ export function Planning({ boardId }: { boardId: number }) {
   };
 
   return (
+    <>
+      <TicketFilters
+        heading={heading}
+        project={project}
+        statuses={workflow.statuses}
+        users={users}
+        teams={teams}
+        components={components}
+        params={params}
+        onChange={(next) => setParams(next, { replace: true })}
+      />
     <div className="planning">
       <EpicPanel epics={epics.data ?? []} selected={selectedEpic} onSelect={setEpic} error={epics.error} />
       <div className="planning-main">
-        <TicketFilters
-          project={project}
-          statuses={workflow.statuses}
-          users={users}
-          teams={teams}
-          components={components}
-          params={params}
-          onChange={(next) => setParams(next, { replace: true })}
-        />
         <div className="row planning-actions">
           <p className="muted">
             Drag tickets by their handle to rank them or to move them between the backlog and sprints.
@@ -282,6 +284,7 @@ export function Planning({ boardId }: { boardId: number }) {
         />
       )}
     </div>
+    </>
   );
 }
 

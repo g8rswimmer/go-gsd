@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { usePinHeight } from "./ui";
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { AuthProvider, useAuth } from "./auth";
 import { AppNav, useNavCollapsed } from "./components/AppNav";
@@ -33,6 +34,7 @@ function Shell() {
   const { pathname } = useLocation();
   const [collapsed, setCollapsed] = useNavCollapsed();
   const [drawer, setDrawer] = useState(false);
+  const topbar = usePinHeight("--topbar-h");
   useEffect(() => setDrawer(false), [pathname]);
   // A different person signing in starts at the home page, not wherever the
   // previous person left off. The same person signing back in keeps their place.
@@ -65,7 +67,7 @@ function Shell() {
         <AppNav collapsed={collapsed} onCollapse={setCollapsed} onNavigate={() => setDrawer(false)} />
         <div className="scrim" onClick={() => setDrawer(false)} />
         <div className="content">
-      <header className="topbar">
+      <header className="topbar" ref={topbar}>
         <button type="button" className="icon-btn menu-btn" aria-label="Open navigation" onClick={() => setDrawer(true)}>☰</button>
         <span className="spacer" />
         <NotificationBell />
@@ -84,7 +86,7 @@ function Shell() {
           <Route path="tickets" element={<TicketList />} />
           <Route path="reports" element={<Reports scoped />} />
         </Route>
-        <Route path="/reports" element={<Reports />} />
+        <Route path="/reports" element={<main className="wide"><Reports /></main>} />
         <Route path="/notifications" element={<Notifications />} />
         <Route path="/people" element={<People />} />
         <Route path="/account" element={<Account />} />

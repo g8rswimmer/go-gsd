@@ -20,7 +20,7 @@ import {
 import { REPORT_VIEWS } from "../components/AppNav";
 import { BarChart, ControlChart, DataTable, LineChart, StackedArea, shortDate, type ControlPoint } from "../components/charts";
 import type { ProjectCtx } from "../project";
-import { ErrorNote, Field, ScrollRegion, fmtTime, useLoad } from "../ui";
+import { ErrorNote, Field, ScrollRegion, fmtTime, useLoad, Pin } from "../ui";
 
 const TABS = REPORT_VIEWS;
 type TabId = (typeof TABS)[number]["id"];
@@ -88,11 +88,14 @@ export function Reports({ scoped = false }: { scoped?: boolean }) {
     <section aria-labelledby="reports-heading" className={scoped ? undefined : "reports-page"}>
       {scoped ? <h2 id="reports-heading" className="sr-only">{heading}</h2> : (
         <>
-          <p className="crumbs"><Link to="/">Projects</Link> / All-project reports</p>
-          <h1 id="reports-heading">{heading}</h1>
+          <Pin level="head">
+            <p className="crumbs"><Link to="/">Projects</Link> / All-project reports</p>
+            <h1 id="reports-heading">{heading}</h1>
+          </Pin>
         </>
       )}
 
+      <Pin level="bar">
       <form className="card report-filters" onSubmit={(e) => e.preventDefault()}>
         <div className="row">
           <Field label="From">
@@ -133,10 +136,11 @@ export function Reports({ scoped = false }: { scoped?: boolean }) {
             ))}
           </fieldset>
         </div>
-        <p className="muted small">
-          Days are UTC. The team is the one that owns a ticket's component. Epics are never counted: they hold work, they are not work.
-        </p>
       </form>
+      </Pin>
+      <p className="muted small">
+        Days are UTC. The team is the one that owns a ticket's component. Epics are never counted: they hold work, they are not work.
+      </p>
 
       <div key={filterKey + tab}>
         {tab === "flow" && <FlowTab filter={filter} />}

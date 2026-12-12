@@ -5,13 +5,12 @@ import { RetroDataStep } from "../components/RetroData";
 import { ActionsStep, CloseStep, PreviousActionsStep } from "../components/RetroActions";
 import { DiscussStep, WriteStep, useBoard } from "../components/RetroCards";
 import { Viewers } from "../components/Viewers";
-import { ScopeSummary, sprintDates } from "../components/SprintHeader";
+import { sprintDates } from "../components/SprintHeader";
 import { useProjectCtx } from "../project";
 import { useLive } from "../useLive";
 import { ErrorNote, Field, Tabs, errorMessage, fmtTime, useLoad } from "../ui";
 import { RetroStateBadge, goalLabel } from "./RetroList";
 
-const plural = (n: number, one: string) => `${n} ${n === 1 ? one : one + "s"}`;
 
 /** One sprint's retrospective. */
 export function RetroPage() {
@@ -63,40 +62,31 @@ export function RetroPage() {
 
   return (
     <section aria-labelledby="retro-title">
-      <p className="crumbs"><Link to={`/p/${project.key}/retros`}>Retros</Link> / {sp.name}</p>
-      <div className="sprint-section-head">
-        <div>
-          <h2 id="retro-title">Retro: {sp.name} <RetroStateBadge state={r.state} /></h2>
-          <p className="muted small">
-            Facilitator {r.facilitator.name} · started {fmtTime(r.created_at)} · sprint {sp.state === "closed" ? "closed" : "running"}, {sprintDates(sp)}
-          </p>
-        </div>
-        <div className="sprint-buttons row">
-          <span className={`live ${live ? "on" : "off"}`} role="status">
-            {live ? "Live" : "Reconnecting: refreshing every few seconds"}
-          </span>
-          {manage && <button className="danger" onClick={() => void remove()}>Delete retro</button>}
-        </div>
-      </div>
-      <Viewers people={ctl.board?.viewers ?? []} />
       <ErrorNote error={error} />
-
-      <div className="card retro-overview" aria-labelledby="overview-heading">
-        <h3 id="overview-heading" className="section-title">The sprint</h3>
-        {sp.goal ? <p className="prose"><strong>Goal:</strong> {sp.goal}</p> : <p className="muted">This sprint had no goal written.</p>}
-        <p>
-          {sp.committed_points !== null && <>Committed <strong>{sp.committed_points}</strong> points ({plural(sp.committed_count ?? 0, "ticket")}). </>}
-          {sp.state === "closed" && sp.completed_points !== null ? (
-            <>Completed <strong>{sp.completed_points}</strong> points ({plural(sp.completed_count ?? 0, "ticket")}).</>
-          ) : (
-            <>Done so far <strong>{sp.done_points}</strong> of {sp.points} points ({plural(sp.done_count, "ticket")} of {sp.ticket_count}).</>
-          )}
-        </p>
-        <ScopeSummary scope={sp.scope} />
-      </div>
-
       <Tabs
         label="Retro steps"
+        pinned
+        lead={
+          <>
+            <p className="crumbs"><Link to={`/p/${project.key}/retros`}>Retros</Link> / {sp.name}</p>
+            <div className="sprint-section-head">
+              <div>
+                <h2 id="retro-title">Retro: {sp.name} <RetroStateBadge state={r.state} /></h2>
+                <p className="muted small">
+                  Facilitator {r.facilitator.name} · started {fmtTime(r.created_at)} · sprint {sp.state === "closed" ? "closed" : "running"}, {sprintDates(sp)}
+                  {sp.goal && <> · Goal: {sp.goal}</>}
+                </p>
+              </div>
+              <div className="sprint-buttons row">
+                <span className={`live ${live ? "on" : "off"}`} role="status">
+                  {live ? "Live" : "Reconnecting: refreshing every few seconds"}
+                </span>
+                {manage && <button className="danger" onClick={() => void remove()}>Delete retro</button>}
+              </div>
+            </div>
+            <Viewers people={ctl.board?.viewers ?? []} />
+          </>
+        }
         tabs={[
           { id: "data", label: "Sprint data", panel: <RetroDataStep retroId={r.id} version={r.state === "closed" ? 2 : 1} /> },
           { id: "previous", label: "Last actions", panel: <PreviousActionsStep retroId={r.id} /> },

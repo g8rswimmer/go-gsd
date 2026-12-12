@@ -1,5 +1,67 @@
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { Category, Priority, StatusRef, TicketScope, UserRef } from "./api";
+
+/**
+ * Publishes an element's height as a CSS variable on the page, so what is pinned
+ * below it and the scroll boxes can account for it. Returns a callback ref: the
+ * element may mount later than the component that asks (the top bar waits for
+ * sign-in), and the measuring starts whenever it does.
+ */
+export function usePinHeight(name: "--topbar-h" | "--head-h" | "--bar-h") {
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (!el) return;
+    const root = document.documentElement.style;
+    const set = () => root.setProperty(name, `${el.offsetHeight}px`);
+    set();
+    const watch = new ResizeObserver(set);
+    watch.observe(el);
+    return () => {
+      watch.disconnect();
+      root.setProperty(name, "0px");
+    };
+  }, [el, name]);
+  return setEl;
+}
+
+/**
+ * Sizes an element to fill the rest of the window below where it starts on the
+ * page, so the page itself does not scroll and the element's own parts do. Not
+ * applied on narrow screens, where the page flows normally.
+ */
+export function useFillWindow<T extends HTMLElement>(minPx = 320, bottomPx = 24) {
+  const [el, setEl] = useState<T | null>(null);
+  useLayoutEffect(() => {
+    if (!el) return;
+    const fit = () => {
+      if (window.innerWidth <= 800) {
+        el.style.height = "";
+        return;
+      }
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      el.style.height = `${Math.max(minPx, window.innerHeight - top - bottomPx)}px`;
+    };
+    fit();
+    const watch = new ResizeObserver(fit);
+    watch.observe(document.body);
+    window.addEventListener("resize", fit);
+    return () => {
+      watch.disconnect();
+      window.removeEventListener("resize", fit);
+      el.style.height = "";
+    };
+  }, [el, minPx, bottomPx]);
+  return setEl;
+}
+
+/**
+ * Keeps its children in view while the page scrolls. "head" pins under the top
+ * bar (a page title); "bar" pins under that (filters, tabs).
+ */
+export function Pin({ level, children }: { level: "head" | "bar"; children: ReactNode }) {
+  const ref = usePinHeight(level === "head" ? "--head-h" : "--bar-h");
+  return <div ref={ref} className={`pin pin-${level}`}>{children}</div>;
+}
 
 export const errorMessage = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong");
 
@@ -91,7 +153,10 @@ export interface TabSpec {
  * Accessible tab set (WAI-ARIA tabs pattern). The first tab is selected by
  * default; every panel stays mounted so unsaved input survives a tab switch.
  */
-export function Tabs({ label, tabs }: { label: string; tabs: TabSpec[] }) {
+export function Tabs({
+  label, tabs, pinned = false, lead,
+}: { label: string; tabs: TabSpec[]; pinned?: boolean; lead?: ReactNode }) {
+  const fill = useFillWindow<HTMLDivElement>();
   const [selected, setSelected] = useState(tabs[0]?.id);
   const base = useId();
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -111,9 +176,8 @@ export function Tabs({ label, tabs }: { label: string; tabs: TabSpec[] }) {
     refs.current[id]?.focus();
   }
 
-  return (
-    <div className="tabs">
-      <div role="tablist" aria-label={label} className="tablist">
+  const list = (
+    <div role="tablist" aria-label={label} className="tablist">
         {tabs.map((t, i) => (
           <button
             key={t.id}
@@ -134,6 +198,11 @@ export function Tabs({ label, tabs }: { label: string; tabs: TabSpec[] }) {
           </button>
         ))}
       </div>
+  );
+  return (
+    <div className="tabs">
+      {pinned ? <Pin level="bar">{lead}{list}</Pin> : <>{lead}{list}</>}
+      <div ref={pinned ? fill : undefined} className={pinned ? "tab-scroll" : undefined}>
       {tabs.map((t) => (
         <div
           key={t.id}
@@ -146,6 +215,7 @@ export function Tabs({ label, tabs }: { label: string; tabs: TabSpec[] }) {
           {t.panel}
         </div>
       ))}
+      </div>
     </div>
   );
 }
@@ -308,7 +378,7 @@ export function ScrollRegion({ label, children }: { label: string; children: Rea
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const check = () => setScrolls(el.scrollWidth > el.clientWidth + 1);
+    const check = () => setScrolls(el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1);
     check();
     const watch = new ResizeObserver(check);
     watch.observe(el);

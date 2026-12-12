@@ -41,9 +41,14 @@ export function Backlog() {
   if (board.type === "scrum") {
     return (
       <section>
-        <h2>Backlog and sprints</h2>
-        {selector}
-        <Planning key={board.id} boardId={board.id} />
+        <Planning
+          key={board.id}
+          boardId={board.id}
+          heading={<>
+            <h2>Backlog and sprints</h2>
+            {selector}
+          </>}
+        />
       </section>
     );
   }
@@ -53,13 +58,15 @@ export function Backlog() {
 
   return (
     <section>
-      <h2>Backlog</h2>
-      <p className="muted">
-        Tickets in {unmapped.length ? unmapped.map((s) => s.name).join(", ") : "no stages"} are not on the{" "}
-        <Link to={`/p/${project.key}`}>{board.name}</Link>.
-      </p>
-      {selector}
       <TicketFilters
+        heading={<>
+          <h2>Backlog</h2>
+          <p className="muted">
+            Tickets in {unmapped.length ? unmapped.map((s) => s.name).join(", ") : "no stages"} are not on the{" "}
+            <Link to={`/p/${project.key}`}>{board.name}</Link>.
+          </p>
+          {selector}
+        </>}
         project={project}
         statuses={workflow.statuses}
         users={users}

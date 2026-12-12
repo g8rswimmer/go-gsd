@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { api, type OrgRole, type Team, type User } from "../api";
 import { useAuth } from "../auth";
-import { ErrorNote, Field, ScrollRegion, errorMessage, useLoad } from "../ui";
+import { ErrorNote, Field, ScrollRegion, errorMessage, useLoad, Pin } from "../ui";
 
 type Panel = { user: User; kind: "edit" | "password" } | null;
 
@@ -41,7 +41,7 @@ export function People() {
 
   return (
     <main className="wide">
-      <h1>People</h1>
+      <Pin level="head"><h1>People</h1></Pin>
       <p className="muted">
         Everyone here can sign in and view every project. Give someone access to change a project in that project's{" "}
         <em>Settings → Access</em>. Disabling an account stops sign-in and keeps their history.

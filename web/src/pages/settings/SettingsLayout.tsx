@@ -1,7 +1,7 @@
 import { Link, Outlet, useParams } from "react-router-dom";
 import { canConfigure, canViewSettings } from "../../api";
 import { useProjectData } from "../../project";
-import { ErrorNote } from "../../ui";
+import { ErrorNote, Pin } from "../../ui";
 
 /**
  * Project settings: a page of its own, apart from the board, backlog, and ticket
@@ -18,12 +18,14 @@ export function SettingsLayout() {
 
   return (
     <main className="wide board-wide">
+      <Pin level="head">
       <p className="crumbs">
         <Link to="/">Projects</Link> / <Link to={base}>{project.key}</Link> / Settings
       </p>
       <h1>
         {project.name} <span className="muted">settings</span>
       </h1>
+      </Pin>
       <div className="settings-page">
         <div className="settings-body">
           {!canViewSettings(project) ? (
