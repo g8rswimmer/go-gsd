@@ -1,6 +1,7 @@
-import { useEffect, useRef } from "react";
-import { BrowserRouter, Link, Navigate, Route, Routes, useNavigate } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { AuthProvider, useAuth } from "./auth";
+import { AppNav, useNavCollapsed } from "./components/AppNav";
 import { NotificationBell } from "./components/NotificationBell";
 import { Login } from "./pages/Login";
 import { Backlog } from "./pages/Backlog";
@@ -29,6 +30,10 @@ import { TicketPage } from "./pages/TicketPage";
 function Shell() {
   const { user, loading, logout } = useAuth();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const [collapsed, setCollapsed] = useNavCollapsed();
+  const [drawer, setDrawer] = useState(false);
+  useEffect(() => setDrawer(false), [pathname]);
   // A different person signing in starts at the home page, not wherever the
   // previous person left off. The same person signing back in keeps their place.
   const lastUser = useRef<number | null>(null);
@@ -56,10 +61,12 @@ function Shell() {
       >
         Skip to content
       </a>
+      <div className={`app${collapsed ? " collapsed" : ""}${drawer ? " drawer" : ""}`}>
+        <AppNav collapsed={collapsed} onCollapse={setCollapsed} onNavigate={() => setDrawer(false)} />
+        <div className="scrim" onClick={() => setDrawer(false)} />
+        <div className="content">
       <header className="topbar">
-        <Link to="/" className="brand">go-gsd</Link>
-        <Link to="/reports">Reports</Link>
-        {user.role === "admin" && <Link to="/people">People</Link>}
+        <button type="button" className="icon-btn menu-btn" aria-label="Open navigation" onClick={() => setDrawer(true)}>☰</button>
         <span className="spacer" />
         <NotificationBell />
         <span><Link to="/account" className="me">{user.name}</Link>{user.role === "admin" && <span className="label">admin</span>}</span>
@@ -94,6 +101,8 @@ function Shell() {
         <Route path="/t/:key" element={<TicketPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+        </div>
+      </div>
     </>
   );
 }
