@@ -103,7 +103,7 @@ func (s *Server) updateGroomingSession(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.hub.publish(g.ID)
+	s.hub.publish(liveGrooming, g.ID)
 	writeJSON(w, http.StatusOK, updated)
 }
 
@@ -116,7 +116,7 @@ func (s *Server) deleteGroomingSession(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.hub.publish(g.ID)
+	s.hub.publish(liveGrooming, g.ID)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -130,7 +130,7 @@ func (s *Server) startGroomingSession(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.hub.publish(g.ID)
+	s.hub.publish(liveGrooming, g.ID)
 	writeJSON(w, http.StatusOK, started)
 }
 
@@ -144,7 +144,7 @@ func (s *Server) closeGroomingSession(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.hub.publish(g.ID)
+	s.hub.publish(liveGrooming, g.ID)
 	writeJSON(w, http.StatusOK, closed)
 }
 
@@ -185,7 +185,7 @@ func (s *Server) addGroomingTickets(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.hub.publish(g.ID)
+	s.hub.publish(liveGrooming, g.ID)
 	s.sendGrooming(w, r, g.ID)
 }
 
@@ -202,7 +202,7 @@ func (s *Server) removeGroomingTicket(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.hub.publish(g.ID)
+	s.hub.publish(liveGrooming, g.ID)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -225,7 +225,7 @@ func (s *Server) moveGroomingTicket(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.hub.publish(g.ID)
+	s.hub.publish(liveGrooming, g.ID)
 	s.sendGrooming(w, r, g.ID)
 }
 
@@ -249,7 +249,7 @@ func (s *Server) groomingAction(w http.ResponseWriter, r *http.Request, do func(
 		s.fail(w, r, err)
 		return
 	}
-	s.hub.publish(g.ID)
+	s.hub.publish(liveGrooming, g.ID)
 	s.sendGrooming(w, r, g.ID)
 }
 
@@ -292,7 +292,7 @@ func (s *Server) voteGrooming(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.hub.publish(g.ID)
+	s.hub.publish(liveGrooming, g.ID)
 	s.sendGrooming(w, r, g.ID)
 }
 
@@ -322,7 +322,7 @@ func (s *Server) acceptGrooming(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.hub.publish(g.ID)
+	s.hub.publish(liveGrooming, g.ID)
 	s.sendGrooming(w, r, g.ID)
 }
 
@@ -334,6 +334,6 @@ func (s *Server) sendGrooming(w http.ResponseWriter, r *http.Request, id int64) 
 		s.fail(w, r, err)
 		return
 	}
-	d.Viewers = s.hub.viewers(id)
+	d.Viewers = s.hub.viewers(liveGrooming, id)
 	writeJSON(w, http.StatusOK, d)
 }

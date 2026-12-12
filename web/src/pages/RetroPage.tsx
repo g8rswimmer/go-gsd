@@ -1,11 +1,13 @@
-import { useState, type FormEvent } from "react";
+import { useCallback, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { GOAL_RESULTS, api, canEdit, canManageRetro, type GoalResult, type Retro } from "../api";
 import { RetroDataStep } from "../components/RetroData";
 import { ActionsStep, CloseStep, PreviousActionsStep } from "../components/RetroActions";
 import { DiscussStep, WriteStep, useBoard } from "../components/RetroCards";
+import { Viewers } from "../components/Viewers";
 import { ScopeSummary, sprintDates } from "../components/SprintHeader";
 import { useProjectCtx } from "../project";
+import { useLive } from "../useLive";
 import { ErrorNote, Field, Tabs, errorMessage, fmtTime, useLoad } from "../ui";
 import { RetroStateBadge, goalLabel } from "./RetroList";
 
@@ -21,6 +23,20 @@ export function RetroPage() {
   const ctl = useBoard(Number(retroID));
   const actions = useLoad(() => api.retroActions(Number(retroID)), [retroID]);
   const navigate = useNavigate();
+  // Everything on the page follows the retro's stream: the retro itself, the cards, and the actions.
+  const { reload: reloadRetro } = retro;
+  const { reload: reloadActions } = actions;
+  const { refetch } = ctl;
+  const gone = retro.error !== null;
+  const { live } = useLive(
+    `/api/v1/retros/${retroID}/events`,
+    useCallback(async () => {
+      reloadRetro();
+      reloadActions();
+      await refetch();
+    }, [reloadRetro, reloadActions, refetch]),
+    !gone,
+  );
   const [error, setError] = useState<string | null>(null);
 
   if (retro.error) {
@@ -55,8 +71,14 @@ export function RetroPage() {
             Facilitator {r.facilitator.name} · started {fmtTime(r.created_at)} · sprint {sp.state === "closed" ? "closed" : "running"}, {sprintDates(sp)}
           </p>
         </div>
-        {manage && <div className="sprint-buttons row"><button className="danger" onClick={() => void remove()}>Delete retro</button></div>}
+        <div className="sprint-buttons row">
+          <span className={`live ${live ? "on" : "off"}`} role="status">
+            {live ? "Live" : "Reconnecting: refreshing every few seconds"}
+          </span>
+          {manage && <button className="danger" onClick={() => void remove()}>Delete retro</button>}
+        </div>
       </div>
+      <Viewers people={ctl.board?.viewers ?? []} />
       <ErrorNote error={error} />
 
       <div className="card retro-overview" aria-labelledby="overview-heading">
@@ -76,7 +98,7 @@ export function RetroPage() {
       <Tabs
         label="Retro steps"
         tabs={[
-          { id: "data", label: "Sprint data", panel: <RetroDataStep retroId={r.id} version={r.version} /> },
+          { id: "data", label: "Sprint data", panel: <RetroDataStep retroId={r.id} version={r.state === "closed" ? 2 : 1} /> },
           { id: "previous", label: "Last actions", panel: <PreviousActionsStep retroId={r.id} /> },
           { id: "write", label: "Write", panel: <WriteStep retro={r} ctl={ctl} canWrite={write} manage={manage} onRetroChanged={retro.reload} /> },
           {

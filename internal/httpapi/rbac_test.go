@@ -90,6 +90,7 @@ var accessRules = map[string]rule{
 	"PUT /boards/{boardID}/cycle-time-statuses":                      {level: lvMaintainer},
 	"POST /projects/{key}/sprints":                                   {level: lvMaintainer},
 	"GET /grooming-sessions/{sessionID}/events":                      {level: lvAnyone, stream: true},
+	"GET /retros/{retroID}/events":                                   {level: lvAnyone, stream: true},
 	"POST /sprints/{sprintID}/retro":                                 {level: lvMaintainer},
 	"GET /sprints/{sprintID}/retro":                                  {level: lvAnyone, missing: true},
 	"DELETE /retros/{retroID}":                                       {level: lvMaintainer},

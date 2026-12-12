@@ -131,6 +131,7 @@ func (s *Server) setRetroGoal(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	s.hub.publish(liveRetro, t.ID)
 	writeJSON(w, http.StatusOK, updated)
 }
 
@@ -143,6 +144,7 @@ func (s *Server) deleteRetro(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	s.hub.publish(liveRetro, t.ID) // watchers refetch, find it gone, and say so
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -199,14 +201,23 @@ func (s *Server) putRetroSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, saved)
 }
 
-// sendRetroBoard answers with the retro's cards as the caller may see them.
+// sendRetroBoard answers with the retro's cards as the caller may see them,
+// plus who is watching it live.
 func (s *Server) sendRetroBoard(w http.ResponseWriter, r *http.Request, id int64) {
 	b, err := s.Store.RetroBoard(r.Context(), s.OrgID, id, userFrom(r.Context()).ID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	b.Viewers = s.hub.viewers(liveRetro, id)
 	writeJSON(w, http.StatusOK, b)
+}
+
+// boardChanged tells everyone watching the retro that something changed, then
+// answers the caller with their board. Call it only after a change has been saved.
+func (s *Server) boardChanged(w http.ResponseWriter, r *http.Request, id int64) {
+	s.hub.publish(liveRetro, id)
+	s.sendRetroBoard(w, r, id)
 }
 
 // retroBoard is the Write and Discuss steps: the caller's view of the cards and pulse.
@@ -266,7 +277,7 @@ func (s *Server) addRetroCard(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.sendRetroBoard(w, r, t.ID)
+	s.boardChanged(w, r, t.ID)
 }
 
 // retroCardAction runs a change to one card, then answers with the caller's board.
@@ -287,7 +298,7 @@ func (s *Server) retroCardAction(w http.ResponseWriter, r *http.Request, do func
 		s.fail(w, r, err)
 		return
 	}
-	s.sendRetroBoard(w, r, t.ID)
+	s.boardChanged(w, r, t.ID)
 }
 
 func (s *Server) editRetroCard(w http.ResponseWriter, r *http.Request) {
@@ -330,7 +341,7 @@ func (s *Server) revealRetro(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.sendRetroBoard(w, r, t.ID)
+	s.boardChanged(w, r, t.ID)
 }
 
 // mergeRetroCard groups a card under another, or splits it off: {"into": cardID|null}.
@@ -353,7 +364,7 @@ func (s *Server) mergeRetroCard(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.sendRetroBoard(w, r, t.ID)
+	s.boardChanged(w, r, t.ID)
 }
 
 // setRetroDots sets the caller's dots on a card: {"dots": n}; zero takes them off.
@@ -385,7 +396,7 @@ func (s *Server) setRetroPulse(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.sendRetroBoard(w, r, t.ID)
+	s.boardChanged(w, r, t.ID)
 }
 
 // sendRetroActions answers with the retro's actions as they stand today.
@@ -467,6 +478,7 @@ func (s *Server) addRetroAction(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	s.hub.publish(liveRetro, t.ID)
 	s.sendRetroActions(w, r, t.ID, http.StatusCreated)
 }
 
@@ -484,6 +496,7 @@ func (s *Server) removeRetroAction(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	s.hub.publish(liveRetro, t.ID)
 	s.sendRetroActions(w, r, t.ID, http.StatusOK)
 }
 
@@ -502,5 +515,6 @@ func (s *Server) closeRetro(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	s.hub.publish(liveRetro, t.ID)
 	writeJSON(w, http.StatusOK, closed)
 }

@@ -52,7 +52,7 @@ Used only by the compose files and the command-line tools: `GSD_PORT` and `GSD_V
 | `seed` | Load the demo organization into an empty database. **Not for production.** |
 | `seed-load` | Add a `LOAD` project of 50,000 tickets (`--tickets N`) for performance testing. **Not for production.** |
 | `bench` | Measure a running server with simulated people (see [Performance](#performance)). |
-| `bench-live` | Measure how fast grooming changes reach people's live streams (see [Grooming live updates](#grooming-live-updates)). |
+| `bench-live` | Measure how fast grooming and retro changes reach people's live streams (`--target grooming` or `retro`) (see [Grooming live updates](#live-updates-grooming-and-retros)). |
 | `replay`, `receive` | The GitHub and webhook demo helpers. |
 
 In a container, `docker compose run --rm app <command>`.
@@ -203,7 +203,9 @@ Before the work described below, the same test (with the app run directly on the
 
 CI and the release gate run the same test with 10 people and a coarse 2 s limit. A GitHub runner has about 2 slow shared CPUs (loading the 50,000 tickets takes nearly three minutes there, and 10 people measured about 660 ms), so a tight limit would fail for reasons that are not the code. The 2 s limit still catches a real regression, since the same test gave several seconds on a fast machine before the performance work, and the numbers are in the log. It does not prove the 30-person figure, which is the reference run above; repeat that on your own hardware.
 
-### Grooming live updates
+### Live updates (grooming and retros)
+
+Grooming sessions and retros share one live hub. A stream carries only "changed"; the page then refetches, so privacy (hidden votes, hidden cards) is decided by the ordinary endpoints. `make demo-bench-live` measures both.
 
 `gsd bench-live` (`make demo-bench-live`) opens one live stream per simulated person on a single grooming session in the LOAD project, has the facilitator change the session, has everyone vote at once, and has each person re-read the session after events the way the web page does (one read at a time, at most every 250 ms). It fails if any stream misses a change, any call fails, or the 95th percentile of a change reaching a stream is over `--fanout-p95` (default 1 s).
 

@@ -1739,6 +1739,18 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/PreviousActions" }
         "404": { $ref: "#/components/responses/Problem" }
+  /retros/{retroID}/events:
+    get:
+      summary: A live stream (Server-Sent Events) for one retro. It sends a `changed` event on connect and whenever the retro, its cards, votes, pulse or actions change or someone joins or leaves it; the client then refetches. The stream carries no cards or scores, so what each person may see is decided by the board endpoint. A keepalive comment is sent every 15 seconds. One person may hold at most 10 streams (shared with grooming).
+      parameters: [{ $ref: "#/components/parameters/RetroID" }]
+      responses:
+        "200":
+          description: The event stream
+          content:
+            text/event-stream:
+              schema: { type: string }
+        "404": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
   /retros/{retroID}/close:
     post:
       summary: Close the retro (maintainer)
@@ -3007,6 +3019,7 @@ components:
         counts: { type: object, additionalProperties: { type: integer }, description: Cards written per column, by everyone }
         cards: { type: array, items: { $ref: "#/components/schemas/RetroCard" } }
         pulse: { $ref: "#/components/schemas/RetroPulse" }
+        viewers: { type: array, description: People connected to the retro's live stream right now, items: { $ref: "#/components/schemas/UserRef" } }
     GroomingVote:
       type: object
       properties:
