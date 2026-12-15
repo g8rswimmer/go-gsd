@@ -11,6 +11,7 @@ go-gsd ("Get Shit Done") is a ticket management system for developers, patterned
 | [05-research.md](05-research.md) | Jira and Meta research with sources, and the gaps it filled |
 | [06-grooming-plan.md](06-grooming-plan.md) | Phase 7: ticket grooming (planning poker): design, milestones, decisions |
 | [07-retro-plan.md](07-retro-plan.md) | Phase 8: sprint retrospective: design, milestones, decisions |
+| [08-ai-plan.md](08-ai-plan.md) | Phase 9 (proposed): AI grooming assist and AI contributor |
 | [install-guide.md](install-guide.md) | Installing go-gsd on one host behind HTTPS |
 | [operator-guide.md](operator-guide.md) | Configuration, security, backups, upgrades, monitoring, performance, accessibility, troubleshooting |
 | [api-guide.md](api-guide.md) | Using the REST API: sign-in, errors, paging, limits, webhooks (the endpoint list is [api/openapi.yaml](../api/openapi.yaml)) |
